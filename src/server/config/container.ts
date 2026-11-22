@@ -23,6 +23,7 @@ import { ConsoleLogger } from '../adapters/outbound/logging/consoleLogger';
 import { migrate } from '../adapters/outbound/sqlite/migrations';
 import { SqliteDatabaseProvider } from '../adapters/outbound/sqlite/sqliteDatabase';
 import { SqliteStudyRepository } from '../adapters/outbound/sqlite/sqliteStudyRepository';
+import { SqliteVideoAnalysisCache } from '../adapters/outbound/sqlite/sqliteVideoAnalysisCache';
 import type { Logger } from '../application/ports/logger';
 import { AskPaperUseCase } from '../application/usecases/askPaper';
 import { BriefPaperUseCase } from '../application/usecases/briefPaper';
@@ -127,6 +128,7 @@ export function createServerContainer(config: ServerConfig): ServerContainer {
   );
 
   const studyRepository = new SqliteStudyRepository(database);
+  const videoAnalysisCache = new SqliteVideoAnalysisCache(database);
   const pushSender = new VapidPushSender(config.vapidPrivateKey, config.vapidSubject, logger);
 
   // One cache for every paper use case: a brief, then questions about it.
@@ -141,7 +143,7 @@ export function createServerContainer(config: ServerConfig): ServerContainer {
     database,
     useCases: {
       readArticle: new ReadArticleUseCase(articleFetcher, readingAnalyzer, logger),
-      analyzeVideo: new AnalyzeVideoUseCase(readingAnalyzer),
+      analyzeVideo: new AnalyzeVideoUseCase(readingAnalyzer, videoAnalysisCache, logger),
       summarizeText: new SummarizeTextUseCase(readingAnalyzer),
       readPdf: new ReadPdfUseCase(readingAnalyzer),
       briefPaper,
