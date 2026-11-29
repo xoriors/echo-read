@@ -1,17 +1,17 @@
 import { ContentUnavailableError, ValidationError } from '../../../shared/domain/errors';
-import { dedupeSources } from '../../../shared/domain/groundingSource';
 import type { VideoAnalysis } from '../../domain/contentDocument';
-import { isRefusal, videoAnalysisPrompt } from '../../domain/prompts';
 import { parseVideoAnalysis } from '../../domain/videoAnalysisParser';
 import type { ContentAnalyzer } from '../ports/contentAnalyzer';
+import { isRefusal, videoContentPrompt } from '../../domain/prompts';
+import { normalizeYoutubeUrl } from '../../domain/youtubeUrl';
 
 export interface AnalyzeVideoCommand {
   url: string;
 }
 
 /**
- * Research a video through web search and report back what it is about.
- * The model has no direct access to the video, only to what the web says.
+  * write notes from a youtube video.
+  * the model gets the video itself, not what the web says about it.
  */
 export class AnalyzeVideoUseCase {
   constructor(private readonly analyzer: ContentAnalyzer) {}
@@ -19,18 +19,21 @@ export class AnalyzeVideoUseCase {
   async execute({ url }: AnalyzeVideoCommand): Promise<VideoAnalysis> {
     if (!url?.trim()) throw new ValidationError('URL is required');
 
-    const { text, sources } = await this.analyzer.analyze({
-      prompt: videoAnalysisPrompt(url),
-      useWebSearch: true,
+    // throws a validation error when the link is not a youtube video
+    const videoUrl = normalizeYoutubeUrl(url);
+
+    const { text } = await this.analyzer.analyze({
+      prompt: videoContentPrompt(),
+      videoUrl,
     });
 
     if (!text.trim() || isRefusal(text)) {
       throw new ContentUnavailableError(
-        'The AI could not analyze this video. It might be private, age-restricted, or lacks sufficient public information.',
+        'The AI could not analyze this video. Only public YouTube videos can be analyzed, not private, unlisted or removed ones.',
       );
     }
 
-    const { analysis, videoSource } = parseVideoAnalysis(text, url);
-    return { text: analysis, sources: dedupeSources(sources), videoSource };
+    const { analysis, videoSource } = parseVideoAnalysis(text, videoUrl);
+    return { text: analysis,sources: [], videoSource };
   }
 }
