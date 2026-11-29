@@ -4,6 +4,7 @@ import { parseVideoAnalysis } from '../../domain/videoAnalysisParser';
 import type { ContentAnalyzer } from '../ports/contentAnalyzer';
 import { isRefusal, videoContentPrompt } from '../../domain/prompts';
 import { normalizeYoutubeUrl } from '../../domain/youtubeUrl';
+import type { VideoTitleFetcher } from '../ports/videoTitleFetcher';
 
 export interface AnalyzeVideoCommand {
   url: string;
@@ -14,7 +15,10 @@ export interface AnalyzeVideoCommand {
   * the model gets the video itself, not what the web says about it.
  */
 export class AnalyzeVideoUseCase {
-  constructor(private readonly analyzer: ContentAnalyzer) {}
+  constructor(
+    private readonly analyzer: ContentAnalyzer,
+    private readonly titleFetcher: VideoTitleFetcher,
+  ) {}
 
   async execute({ url }: AnalyzeVideoCommand): Promise<VideoAnalysis> {
     if (!url?.trim()) throw new ValidationError('URL is required');
@@ -34,6 +38,12 @@ export class AnalyzeVideoUseCase {
     }
 
     const { analysis, videoSource } = parseVideoAnalysis(text, videoUrl);
+
+    // the title comes from Youtube, the model dos not know it
+    const title = await this.titleFetcher.fetchTitle(videoUrl);
+    if (title) {
+      videoSource.title = title;
+    }
     return { text: analysis,sources: [], videoSource };
   }
 }
