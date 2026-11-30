@@ -4,13 +4,13 @@ import type { SourceFormProps } from './SourceFormProps';
 import { PrimaryButton, TEXT_INPUT_CLASS } from '../controls';
 import { LoaderIcon } from '../icons';
 
-/** YouTube URL in, grounded analysis out — no local file path. */
+/** youtube url in, notes from the video itself out, no local file path. */
 export function VideoSourceForm({ controller, busy, canSubmit, onSubmit }: SourceFormProps): React.JSX.Element {
   return (
     <div className="space-y-4">
       <p className="text-chrome text-lg">
-        Paste a YouTube video URL below to generate a detailed AI summary, key topics, and takeaways of the video&apos;s
-        content using Google Search grounding.
+        Paste a YouTube video URL below to get detailed notes from the video itself: the main points,
+        the details and the resources it mentions. Only public videos can be analyzed.
       </p>
       <div className="flex flex-col sm:flex-row items-center space-y-4 sm:space-y-0 sm:space-x-4">
         <input
