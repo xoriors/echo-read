@@ -39,7 +39,7 @@ src/
 │   │                           video-analysis parsing
 │   ├── application/
 │   │   ├── ports/              ArticleFetcher, ContentAnalyzer,
-│   │   │                       SpeechSynthesizer, Logger
+│   │   │                       SpeechSynthesizer, VideoTitleFetcher, Logger
 │   │   └── usecases/           ReadArticle, AnalyzeVideo, SummarizeText,
 │   │                           ReadPdf, SpeakText
 │   ├── adapters/
@@ -48,6 +48,7 @@ src/
 │   │   └── outbound/           article/  jina, http, browserless, fallback
 │   │                           gemini/   analyzer, synthesizer, error mapper
 │   │                           logging/  console logger
+|   |                           youtube/ video title from oEmbed
 │   ├── config/                 environment + composition root
 │   └── main.ts                 process entry point
 │

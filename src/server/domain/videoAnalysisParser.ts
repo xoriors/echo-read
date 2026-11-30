@@ -22,7 +22,10 @@ export function parseVideoAnalysis(reply: string, requestedUrl: string): ParsedV
   const title = TITLE_LINE.exec(text)?.[1]?.trim() || UNKNOWN_TITLE;
   const url = URL_LINE.exec(text)?.[1]?.trim() || requestedUrl;
 
-  const separatorIndex = text.indexOf(SEPARATOR);
+  // the notes have no header now, so a separator line inside them must not cut them
+  const hasHeader = TITLE_LINE.test(text);
+  const separatorIndex = hasHeader ? text.indexOf(SEPARATOR) : -1;
+
   const analysis =
     separatorIndex !== -1
       ? text.substring(separatorIndex + SEPARATOR.length).trim()
