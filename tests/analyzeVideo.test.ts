@@ -2,7 +2,7 @@
 import { AnalyzeVideoUseCase } from '../src/server/application/usecases/analyzeVideo';
 import type { AnalysisRequest, ContentAnalyzer } from '../src/server/application/ports/contentAnalyzer';
 import type { VideoTitleFetcher } from '../src/server/application/ports/videoTitleFetcher';
-import { ContentUnavailableError, ValidationError } from '../src/shared/domain/errors';
+import { ContentUnavailableError, UpstreamError, ValidationError } from '../src/shared/domain/errors';
 
 const failures: string[] = [];
 const check = (ok: boolean, label: string): void => {
@@ -82,6 +82,25 @@ const refused = await getError(() =>
   new AnalyzeVideoUseCase(fakeAnalyzer('ERROR: Unable to analyze content.').analyzer, titles.fetcher).execute({ url: link }),
 );
 check(refused instanceof ContentUnavailableError, 'a refusal is content unavailable');
+
+// gemini answers 403 for a video it cannot open, the user gets a clear message
+const forbidden: ContentAnalyzer = {
+  analyze: async () => {
+    throw new UpstreamError('The caller does not have permission', 403);
+  },
+};
+const noAccess = await getError(() => new AnalyzeVideoUseCase(forbidden, titles.fetcher).execute({ url: link }));
+check(noAccess instanceof ContentUnavailableError, 'a 403 from gemini is content unavailable');
+check(noAccess instanceof Error && noAccess.message.startsWith('This video cannot be analyzed'), 'the message says the video cannot be analyzed');
+
+// any other upstream error is not hidden
+const broken: ContentAnalyzer = {
+  analyze: async () => {
+    throw new UpstreamError('server error', 500);
+  },
+};
+const serverError = await getError(() => new AnalyzeVideoUseCase(broken, titles.fetcher).execute({ url: link }));
+check(serverError instanceof UpstreamError, 'other upstream errors are not changed');
 
 console.log(failures.length === 0 ? '\nDONE all passed' : `\nDONE ${failures.length} failed`);
 process.exit(failures.length === 0 ? 0 : 1);

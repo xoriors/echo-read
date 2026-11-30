@@ -1,18 +1,21 @@
-import { ContentUnavailableError, ValidationError } from '../../../shared/domain/errors';
+import { ContentUnavailableError, UpstreamError, ValidationError } from '../../../shared/domain/errors';
 import type { VideoAnalysis } from '../../domain/contentDocument';
-import { parseVideoAnalysis } from '../../domain/videoAnalysisParser';
-import type { ContentAnalyzer } from '../ports/contentAnalyzer';
 import { isRefusal, videoContentPrompt } from '../../domain/prompts';
+import { parseVideoAnalysis } from '../../domain/videoAnalysisParser';
 import { normalizeYoutubeUrl } from '../../domain/youtubeUrl';
+import type { ContentAnalyzer } from '../ports/contentAnalyzer';
 import type { VideoTitleFetcher } from '../ports/videoTitleFetcher';
+
+const UNAVAILABLE_MESSAGE =
+  'This video cannot be analyzed. Only public YouTube videos can be analyzed, not private, unlisted or removed ones.';
 
 export interface AnalyzeVideoCommand {
   url: string;
 }
 
 /**
-  * write notes from a youtube video.
-  * the model gets the video itself, not what the web says about it.
+ * write notes from a youtube video.
+ * the model gets the video itself, not what the web says about it.
  */
 export class AnalyzeVideoUseCase {
   constructor(
@@ -26,24 +29,32 @@ export class AnalyzeVideoUseCase {
     // throws a validation error when the link is not a youtube video
     const videoUrl = normalizeYoutubeUrl(url);
 
-    const { text } = await this.analyzer.analyze({
-      prompt: videoContentPrompt(),
-      videoUrl,
-    });
+    let text: string;
+    try {
+      ({ text } = await this.analyzer.analyze({
+        prompt: videoContentPrompt(),
+        videoUrl,
+      }));
+    } catch (error) {
+      // gemini answers 403 when it cannot open the video, for example a private one
+      if (error instanceof UpstreamError && error.status === 403) {
+        throw new ContentUnavailableError(UNAVAILABLE_MESSAGE);
+      }
+      throw error;
+    }
 
     if (!text.trim() || isRefusal(text)) {
-      throw new ContentUnavailableError(
-        'The AI could not analyze this video. Only public YouTube videos can be analyzed, not private, unlisted or removed ones.',
-      );
+      throw new ContentUnavailableError(UNAVAILABLE_MESSAGE);
     }
 
     const { analysis, videoSource } = parseVideoAnalysis(text, videoUrl);
 
-    // the title comes from Youtube, the model dos not know it
+    // the title comes from youtube, the model does not know it
     const title = await this.titleFetcher.fetchTitle(videoUrl);
     if (title) {
       videoSource.title = title;
     }
-    return { text: analysis,sources: [], videoSource };
+
+    return { text: analysis, sources: [], videoSource };
   }
 }
