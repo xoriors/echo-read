@@ -6,13 +6,11 @@
  * choose Learn. This drives the shipping entry point on a cold load, which is
  * the only place that behaviour is visible.
  */
-import { chromium } from 'playwright-core';
+import { launchChromium } from './browser.mjs';
 
 const BASE = process.env.TEST_BASE_URL ?? 'http://127.0.0.1:5204';
 
-const browser = await chromium.launch({
-  executablePath: '/opt/pw-browsers/chromium-1194/chrome-linux/chrome',
-});
+const browser = await launchChromium();
 const context = await browser.newContext();
 const page = await context.newPage();
 page.on('pageerror', (e) => console.log('  [page error]', String(e).slice(0, 200)));
