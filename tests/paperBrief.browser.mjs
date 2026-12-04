@@ -8,7 +8,7 @@
  */
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import JSZip from 'jszip';
-import { chromium } from 'playwright-core';
+import { launchChromium } from './browser.mjs';
 
 const BASE = process.env.TEST_BASE_URL ?? 'http://127.0.0.1:5204';
 // Optional: a local copy of the Tailwind CDN script, for screenshots that look
@@ -141,9 +141,7 @@ const DISCOVERY = {
   ],
 };
 
-const browser = await chromium.launch({
-  executablePath: process.env.CHROME_PATH || '/opt/pw-browsers/chromium-1194/chrome-linux/chrome',
-});
+const browser = await launchChromium();
 
 const failures = [];
 const check = (ok, label) => {
