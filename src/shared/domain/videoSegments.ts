@@ -23,6 +23,20 @@ export interface VideoSegment {
 /** The model's call on whether a video is worth the time. */
 export type VerdictCall = 'watch' | 'skim' | 'skip';
 
+/** A part worth watching. */
+export interface WatchRange {
+  start: number;
+  end: number;
+  why: string;
+}
+
+/** Whether to watch the video at all. */
+export interface VideoVerdict {
+  call: VerdictCall;
+  reason: string;
+  watchOnly: WatchRange[];
+}
+
 /** True for anything except real content. */
 export function isSkippable(kind: SegmentKind): boolean {
   return kind !== 'content';
