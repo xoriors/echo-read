@@ -9,6 +9,10 @@ export interface ServerConfig {
   isProduction: boolean;
   geminiApiKey?: string;
   browserlessApiKey?: string;
+
+  /** YouTube Data API key, gives the real length of a video. Absent is fine. */
+  youtubeApiKey?: string;
+
   /** Where SQLite lives. The fly volume is mounted here in production. */
   dataDir: string;
   /**
@@ -102,6 +106,7 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
     isProduction: env.NODE_ENV === 'production',
     geminiApiKey: readSecret(env, 'GEMINI_API_KEY'),
     browserlessApiKey: readSecret(env, 'BROWSERLESS_API_KEY'),
+    youtubeApiKey: readSecret(env, 'YOUTUBE_API_KEY'),
     dataDir: readSecret(env, 'DATA_DIR') ?? (env.NODE_ENV === 'production' ? '/data' : '.data'),
     sessionSecret: sessionSecretFrom(env),
     vapidPrivateKey: readSecret(env, 'VAPID_PRIVATE_KEY'),
