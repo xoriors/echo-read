@@ -34,15 +34,16 @@ const SHORT_LINK = `https://youtu.be/${VIDEO_ID}`;
 const ANSWER_DELAY_MS = 20;
 
 /**
- * A reply in the shape the video prompt asks for. The times are seconds, and
- * the last section goes past the end of a video of 1000 seconds on purpose.
+ * A reply in the shape the video prompt asks for. The times are written as
+ * minutes and seconds, and the last section goes past the end of a video of
+ * 1000 seconds on purpose.
  */
 const REPLY = JSON.stringify({
   title: 'A title from the model',
   tldr: ['**one** point'],
   sections: [
-    { start: 600, end: 5000, title: 'Later', points: [{ t: 700, text: 'late point' }] },
-    { start: 0, end: 600, title: 'First', points: [{ t: 30, text: 'early point' }] },
+    { start: '10:00', end: '83:20', title: 'Later', points: [{ t: '11:40', text: 'late point' }] },
+    { start: '0:00', end: '10:00', title: 'First', points: [{ t: '0:30', text: 'early point' }] },
   ],
   resources: [],
 });
@@ -280,6 +281,8 @@ check(good.requests.length === 1, 'the model is asked once');
 check(good.requests[0].videoUrl === link, 'the video is sent as the normal youtube link');
 check(good.requests[0].responseSchema !== undefined, 'the model is asked for json');
 check(good.requests[0].useWebSearch !== true, 'web search is not used');
+check(good.requests[0].prompt.userPrompt.includes('The video is 16:40 long'), 'the model is told how long the video is');
+check(good.requests[0].prompt.userPrompt.includes('like 12:22'), 'the model is asked for minutes and seconds');
 check(result.videoId === 'o4I_hOz_MLw', 'the video id is returned');
 check(durations.asked[0] === 'o4I_hOz_MLw', 'the length is asked for this video');
 check(goodCache.saved.get(`o4I_hOz_MLw:${VIDEO_PROMPT_VERSION}`)?.durationSeconds === 1000, 'the length is saved in the cache');
@@ -295,8 +298,21 @@ check(result.sources.length === 0, 'there are no web sources');
 // no title and no length from youtube, the notes still come back
 const noHelpAnalyzer = fakeAnalyzer(REPLY);
 const noHelpResult = await build(noHelpAnalyzer.analyzer, new FixedTitles(null), NO_DURATION).execute({ url: link });
+check(!noHelpAnalyzer.requests[0].prompt.userPrompt.includes('The video is'), 'without a length the model is not told one');
 check(noHelpResult.notes.title === 'A title from the model', 'without a youtube title the title of the model stays');
 check(noHelpResult.notes.sections[1].end === 5000, 'without a length the biggest time is the limit');
+
+// the model writes the times as minutes and seconds, they become seconds
+const clockAnswer = JSON.stringify({
+  title: 'x',
+  tldr: ['one'],
+  sections: [{ start: '0:00', end: '15:19', title: 'All', points: [{ t: '12:22', text: 'a point' }] }],
+  resources: [{ t: '5:32', label: 'A radio show' }],
+});
+const clockResult = await build(fakeAnalyzer(clockAnswer).analyzer, new FixedTitles(null), new FixedDuration(919)).execute({ url: link });
+check(clockResult.notes.sections[0].end === 919, 'a time written as 15:19 is 919 seconds');
+check(clockResult.notes.sections[0].points[0].t === 742, 'a time written as 12:22 is 742 seconds');
+check(clockResult.notes.resources[0].t === 332, 'the time of a resource is read too');
 
 // a link that is not youtube must not reach the model
 const other = fakeAnalyzer(REPLY);

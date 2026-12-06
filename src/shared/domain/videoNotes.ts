@@ -41,6 +41,21 @@ export function formatTimestamp(seconds: number, withHours: boolean): string {
   return `${Math.floor(total / 60)}:${secondsPart}`;
 }
 
+// reads 12:22 or 1:02:15 as seconds, a plain number is taken as seconds, gives NaN when it cannot
+export function parseTimestamp(value: unknown): number {
+  if (typeof value === 'number') return value;
+  if (typeof value !== 'string') return NaN;
+
+  const text = value.trim();
+  const clock = /^(?:(\d+):)?(\d+):(\d{2})$/.exec(text);
+  if (clock) {
+    const hours = Number(clock[1] ?? 0);
+    return hours * 3600 + Number(clock[2]) * 60 + Number(clock[3]);
+  }
+
+  return /^\d+$/.test(text) ? Number(text) : NaN;
+}
+
 // the link that opens the video at the given second
 export function youtubeTimeLink(videoId: string, seconds: number): string {
   return `https://www.youtube.com/watch?v=${videoId}&t=${Math.floor(seconds)}s`;

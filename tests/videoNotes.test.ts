@@ -1,5 +1,5 @@
 // checks how times are shown and linked
-import { formatTimestamp, notesLength, youtubeTimeLink, type VideoNotes } from '../src/shared/domain/videoNotes';
+import { formatTimestamp, notesLength, parseTimestamp, youtubeTimeLink, type VideoNotes } from '../src/shared/domain/videoNotes';
 
 const failures: string[] = [];
 const check = (ok: boolean, label: string): void => {
@@ -35,6 +35,19 @@ const notes: VideoNotes = {
 };
 check(notesLength(notes) === 150, 'the length is the biggest time in the notes');
 check(notesLength({ title: '', tldr: [], sections: [], resources: [] }) === 0, 'no times means length 0');
+
+// reading a time back
+check(parseTimestamp('12:22') === 742, '12:22 is 742 seconds');
+check(parseTimestamp('0:05') === 5, '0:05 is 5 seconds');
+check(parseTimestamp('1:02:15') === 3735, '1:02:15 is 3735 seconds');
+check(parseTimestamp('75:10') === 4510, 'minutes can go past 59');
+check(parseTimestamp(' 3:07 ') === 3 * 60 + 7, 'spaces around a time are ignored');
+check(parseTimestamp(90) === 90, 'a number is taken as seconds');
+check(parseTimestamp('90') === 90, 'digits only are taken as seconds');
+check(Number.isNaN(parseTimestamp('later')), 'a text that is not a time is NaN');
+check(Number.isNaN(parseTimestamp('1:2')), 'seconds need two digits');
+check(Number.isNaN(parseTimestamp(undefined)), 'a missing time is NaN');
+check(parseTimestamp(formatTimestamp(4510, true)) === 4510, 'a time shown with hours is read back');
 
 console.log(failures.length === 0 ? '\nDONE all passed' : `\nDONE ${failures.length} failed`);
 process.exit(failures.length === 0 ? 0 : 1);

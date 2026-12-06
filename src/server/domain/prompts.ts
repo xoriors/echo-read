@@ -1,6 +1,7 @@
 import { isRangedSelection, type PdfSelection } from '../../shared/domain/contentSource';
 import { OPTIONS_PER_QUIZ_ITEM } from '../../shared/domain/studyPack';
 import type { ReadMode, SummaryMode } from '../../shared/domain/readMode';
+import { formatTimestamp } from '../../shared/domain/videoNotes';
 
 /**
  * The editorial rules of EchoRead, expressed as prompts.
@@ -148,8 +149,17 @@ export function pdfPrompt(readMode: ReadMode, selection: PdfSelection): Prompt {
  */
 export const VIDEO_PROMPT_VERSION = 3;
 
-/** asks the model to write notes with times from the video it is shown. */
-export function videoContentPrompt(): Prompt {
+/**
+ * asks the model to write notes with times from the video it is shown.
+ * duration is the real length in seconds, when we know it.
+ */
+export function videoContentPrompt(duration: number | null = null): Prompt {
+  // telling the model how long the video is keeps its times inside the video
+  const length =
+    duration === null
+      ? []
+      : [`The video is ${formatTimestamp(duration, duration >= 3600)} long, so no time can be later than that.`];
+
   return {
     systemInstruction: [
       'You are writing notes so the reader never has to watch this video.',
@@ -173,7 +183,10 @@ export function videoContentPrompt(): Prompt {
       '- points: the details of a section, each with the time where it is said or shown.',
       '- resources: tools, books, papers or links the video mentions, each with the time.',
       '',
-      'Every time is a whole number of seconds from the start of the video.',
+      'Every time is written as minutes and seconds from the start of the video, like 12:22.',
+      'When the video is an hour or longer, write hours too, like 1:02:15.',
+      'Read each time from the clock of the video, do not guess it.',
+      ...length,
       'A point must be inside the start and end of its section. Sections must not overlap.',
       'Write plain text. Do not use markdown, no asterisks.',
     ].join('\n'),

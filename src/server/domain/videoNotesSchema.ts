@@ -1,10 +1,13 @@
-import type { VideoNotes } from '../../shared/domain/videoNotes';
+import { parseTimestamp, type VideoNotes } from '../../shared/domain/videoNotes';
 
 /**
  * The shape the model must answer with.
  *
- * Every time is a whole number of seconds, easier and safer to read than a text like 12:22.
+ * Every time is written as minutes and seconds, like 12:22, because that is
+ * how the model reads the clock of a video. We turn it into seconds.
  */
+const TIME = { type: 'string', description: 'minutes and seconds, like 12:22' };
+
 export const VIDEO_NOTES_RESPONSE_SCHEMA = {
   type: 'object',
   properties: {
@@ -15,14 +18,14 @@ export const VIDEO_NOTES_RESPONSE_SCHEMA = {
       items: {
         type: 'object',
         properties: {
-          start: { type: 'integer' },
-          end: { type: 'integer' },
+          start: TIME,
+          end: TIME,
           title: { type: 'string' },
           points: {
             type: 'array',
             items: {
               type: 'object',
-              properties: { t: { type: 'integer' }, text: { type: 'string' } },
+              properties: { t: TIME, text: { type: 'string' } },
               required: ['t', 'text'],
             },
           },
@@ -34,7 +37,7 @@ export const VIDEO_NOTES_RESPONSE_SCHEMA = {
       type: 'array',
       items: {
         type: 'object',
-        properties: { t: { type: 'integer' }, label: { type: 'string' }, url: { type: 'string' } },
+        properties: { t: TIME, label: { type: 'string' }, url: { type: 'string' } },
         required: ['t', 'label'],
       },
     },
@@ -47,12 +50,12 @@ interface RawNotes {
   title?: string;
   tldr?: string[];
   sections?: Array<{
-    start?: number;
-    end?: number;
+    start?: string | number;
+    end?: string | number;
     title?: string;
-    points?: Array<{ t?: number; text?: string }>;
+    points?: Array<{ t?: string | number; text?: string }>;
   }>;
-  resources?: Array<{ t?: number; label?: string; url?: string }>;
+  resources?: Array<{ t?: string | number; label?: string; url?: string }>;
 }
 
 // reads the answer of the model, gives null when it is not json
@@ -69,13 +72,13 @@ export function parseVideoNotes(text: string): VideoNotes | null {
     title: data.title ?? '',
     tldr: data.tldr ?? [],
     sections: (data.sections ?? []).map((section) => ({
-      start: Number(section.start),
-      end: Number(section.end),
+      start: parseTimestamp(section.start),
+      end: parseTimestamp(section.end),
       title: section.title ?? '',
-      points: (section.points ?? []).map((point) => ({ t: Number(point.t), text: point.text ?? '' })),
+      points: (section.points ?? []).map((point) => ({ t: parseTimestamp(point.t), text: point.text ?? '' })),
     })),
     resources: (data.resources ?? []).map((resource) => ({
-      t: Number(resource.t),
+      t: parseTimestamp(resource.t),
       label: resource.label ?? '',
       url: resource.url,
     })),

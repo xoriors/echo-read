@@ -90,14 +90,14 @@ export class AnalyzeVideoUseCase {
     videoUrl: string,
     videoId: string,
   ): Promise<{ analysis: VideoAnalysis; model: string; duration: number | null }> {
-    // the real length of the video, to check the times of the model
+    // the real length of the video, the model is told it and the times are checked against it
     const duration = await this.durationFetcher.fetchDurationSeconds(videoId);
 
     let text: string;
     let model: string | undefined;
     try {
       ({ text, model } = await this.analyzer.analyze({
-        prompt: videoContentPrompt(),
+        prompt: videoContentPrompt(duration),
         videoUrl,
         responseSchema: VIDEO_NOTES_RESPONSE_SCHEMA,
       }));
