@@ -15,8 +15,15 @@ export interface Prompt {
   userPrompt: string;
 }
 
-/** How much source text we are willing to hand to the model in one call. */
-export const MAX_SOURCE_CHARACTERS = 50_000;
+/**
+ * How much source text a summary hands to the model in one call.
+ *
+ * About 100,000 tokens: a long-form article whole, and well inside the
+ * model's input window. A summary writes back a paragraph or a page, so unlike
+ * "full text" its size is bounded by its input, not its output. "Full text"
+ * is never clipped: it goes through {@link articleCleanupPrompt} in parts.
+ */
+export const MAX_SOURCE_CHARACTERS = 400_000;
 
 /** Sentinel the model is told to emit when it cannot do the job at all. */
 export const REFUSAL_SENTINEL = 'ERROR:';
@@ -42,30 +49,47 @@ function clip(text: string): string {
   return text.substring(0, MAX_SOURCE_CHARACTERS);
 }
 
-/** Turns scraped page text into something worth listening to. */
-export function articlePrompt(articleText: string, readMode: ReadMode): Prompt {
+/** Condenses scraped page text into a short or an in-depth summary. */
+export function articlePrompt(articleText: string, readMode: SummaryMode): Prompt {
   const source = clip(articleText);
 
-  switch (readMode) {
-    case 'short':
-      return {
-        systemInstruction:
-          'You are an expert article summarizer. Your task is to take text extracted from a webpage, summarize it into a single concise paragraph, and return only the summary text.',
-        userPrompt: `Please summarize the following text into a concise, single-paragraph summary. Return only the summary text, without any added commentary or conversation.\n\nText:\n${source}`,
-      };
-    case 'long':
-      return {
-        systemInstruction:
-          'You are an expert article analyst. Your task is to take text extracted from a webpage and generate a structured, in-depth summary in the requested format.',
-        userPrompt: `Please create an in-depth summary of the following text extracted from a webpage. The output must strictly follow this format, using Markdown:\n\n${LONG_SUMMARY_TEMPLATE}\n\nText:\n${source}`,
-      };
-    default:
-      return {
-        systemInstruction:
-          'You are an expert article extractor. Your task is to take raw text from a webpage and return only the clean, main article content suitable for text-to-speech.',
-        userPrompt: `Please clean up the following text extracted from a webpage. Extract only the main article content. Exclude all extraneous material like advertisements, navigation menus, sidebars, headers, footers, and comment sections. Return only the clean text of the article suitable for text-to-speech conversion, without any added commentary.\n\nText:\n${source}`,
-      };
+  if (readMode === 'short') {
+    return {
+      systemInstruction:
+        'You are an expert article summarizer. Your task is to take text extracted from a webpage, summarize it into a single concise paragraph, and return only the summary text.',
+      userPrompt: `Please summarize the following text into a concise, single-paragraph summary. Return only the summary text, without any added commentary or conversation.\n\nText:\n${source}`,
+    };
   }
+
+  return {
+    systemInstruction:
+      'You are an expert article analyst. Your task is to take text extracted from a webpage and generate a structured, in-depth summary in the requested format.',
+    userPrompt: `Please create an in-depth summary of the following text extracted from a webpage. The output must strictly follow this format, using Markdown:\n\n${LONG_SUMMARY_TEMPLATE}\n\nText:\n${source}`,
+  };
+}
+
+/**
+ * Asks for one part of a scraped page back as clean article text.
+ *
+ * A long page is cleaned in parts (see `splitArticleIntoParts`), so the model
+ * is told which part it holds: a part from the middle starts and ends
+ * mid-article, and must be returned whole rather than read as an excerpt to
+ * tidy up or summarise. A part that is all page chrome comes back empty.
+ */
+export function articleCleanupPrompt(
+  partText: string,
+  { part, total }: { part: number; total: number },
+): Prompt {
+  const position =
+    total === 1
+      ? 'the text extracted from a webpage'
+      : `part ${part} of ${total} of the text extracted from a webpage, in order. It may begin or end mid-paragraph; the other parts are handled separately`;
+
+  return {
+    systemInstruction:
+      'You are an expert article extractor. Your task is to take raw text from a webpage and return only the clean, main article content suitable for text-to-speech. You reproduce the article in full, word for word: you never summarise, shorten or skip any of it.',
+    userPrompt: `Below is ${position}. Extract only the main article content. Exclude all extraneous material like advertisements, navigation menus, sidebars, headers, footers, and comment sections. Return every sentence of the article content in full, as clean text suitable for text-to-speech conversion, without any added commentary. If there is no article content in it at all, return nothing.\n\nText:\n${partText}`,
+  };
 }
 
 /** Condenses text the user pasted in themselves. */
