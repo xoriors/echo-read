@@ -194,7 +194,7 @@ export class NarrationPlayer {
     this.clipStartCharacter = startCharacter;
     this.currentClip = clip;
     this.deps.audio.setPlaybackRate(this.snapshot.speed);
-    this.deps.audio.play(clip, offset);
+    this.deps.audio.play(clip, offset, () => this.finishClip(token));
     this.deps.ticker.start(this.onTick);
 
     this.patch({
@@ -303,14 +303,30 @@ export class NarrationPlayer {
     const positionSeconds = this.deps.audio.positionSeconds();
 
     if (positionSeconds >= this.currentClip.durationSeconds) {
-      const next = this.snapshot.chunkIndex + 1;
-      if (this.narration.hasChunk(next)) void this.playFrom({ chunkIndex: next });
-      else this.stop();
+      this.finishClip(this.playToken);
       return;
     }
 
     this.patch({ positionSeconds, documentProgress: this.progressAt(positionSeconds) });
   };
+
+  /**
+   * The clip started under `token` has played out: move on to the next part.
+   *
+   * Two things report an end, and either may come first. The speaker's own
+   * `ended` is what carries playback across parts in a background tab, where
+   * the frame-paced ticker does not run at all; the ticker still notices in
+   * the foreground. Whichever arrives second finds the token already spent by
+   * the `playFrom` the first one started, and does nothing — so a part is
+   * never started twice.
+   */
+  private finishClip(token: number): void {
+    if (token !== this.playToken || this.snapshot.state !== PlaybackState.Playing) return;
+
+    const next = this.snapshot.chunkIndex + 1;
+    if (this.narration.hasChunk(next)) void this.playFrom({ chunkIndex: next });
+    else this.stop();
+  }
 
   /**
    * Audio for a chunk, optionally starting partway through it.

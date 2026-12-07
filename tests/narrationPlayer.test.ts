@@ -41,16 +41,30 @@ class FakeSpeech implements SpeechGateway {
 /** A speaker whose clock is set by hand. */
 class FakeAudio implements AudioOutput {
   position = 0;
+  plays = 0;
+  private onEnded: (() => void) | null = null;
 
   async decode(samples: Uint8Array): Promise<AudioClip> {
     return { durationSeconds: samples.byteLength / 2 / 100 };
   }
 
-  play(_clip: AudioClip, offsetSeconds: number): void {
+  play(_clip: AudioClip, offsetSeconds: number, onEnded?: () => void): void {
     this.position = offsetSeconds;
+    this.plays++;
+    this.onEnded = onEnded ?? null;
   }
 
-  stop(): void {}
+  stop(): void {
+    this.onEnded = null;
+  }
+
+  /** The clip plays out, as the audio thread reports it — no frame needed. */
+  end(durationSeconds: number): void {
+    this.position = durationSeconds;
+    const onEnded = this.onEnded;
+    this.onEnded = null;
+    onEnded?.();
+  }
 
   positionSeconds(): number {
     return this.position;
@@ -137,6 +151,43 @@ await settle();
 check(speech.requests.length === 5, `a tap in a cached part requests two things (got ${speech.requests.length - 3})`);
 check(speech.requests[3]?.text === part(2).slice(within), 'the part from the tapped word on');
 check(speech.requests[4]?.text === part(3), 'and the whole next part, without waiting for the first to answer');
+
+// --- In a background tab ------------------------------------------------------
+// No animation frames arrive in a hidden tab, so the ticker never fires. The
+// speaker's own end-of-clip report must carry playback into the next part.
+const answerAll = async (): Promise<void> => {
+  for (const request of speech.requests) request.answer();
+  await settle();
+};
+
+void player.playFrom({ chunkIndex: 3 });
+await settle();
+await answerAll();
+
+audio.end(player.getSnapshot().durationSeconds);
+await settle();
+const hidden = player.getSnapshot();
+check(
+  hidden.state === PlaybackState.Playing && hidden.chunkIndex === 4,
+  `the next part starts when a clip ends with no tick at all (part ${hidden.chunkIndex + 1})`,
+);
+
+// In the foreground both reports arrive; the part must start only once.
+void player.playFrom({ chunkIndex: 3 });
+await settle();
+await answerAll();
+const before = audio.plays;
+audio.position = player.getSnapshot().durationSeconds;
+ticker.tick();
+audio.end(player.getSnapshot().durationSeconds);
+await settle();
+check(audio.plays - before === 1, `a clip ending on both the tick and the speaker starts the next part once (${audio.plays - before} starts)`);
+check(player.getSnapshot().chunkIndex === 4, 'and that is the next part');
+
+// The last part ending stops the narration rather than looking for more.
+audio.end(player.getSnapshot().durationSeconds);
+await settle();
+check(player.getSnapshot().state === PlaybackState.Idle, 'the end of the last part ends the narration');
 
 // --- The voice -----------------------------------------------------------------
 check(

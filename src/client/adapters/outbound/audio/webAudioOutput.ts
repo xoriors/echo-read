@@ -36,7 +36,7 @@ export class WebAudioOutput implements AudioOutput {
     return clip;
   }
 
-  play(clip: AudioClip, offsetSeconds: number): void {
+  play(clip: AudioClip, offsetSeconds: number, onEnded?: () => void): void {
     const context = this.ensureContext();
     this.stop();
 
@@ -47,6 +47,16 @@ export class WebAudioOutput implements AudioOutput {
     source.buffer = (clip as WebAudioClip).buffer;
     source.connect(this.gain!);
     source.playbackRate.value = this.rate;
+    // `ended` is dispatched by the audio thread, so it arrives in a background
+    // tab too, where the frame-paced ticker has stopped. `stop()` detaches it
+    // first, so only a clip that really played out reports an end.
+    source.onended = () => {
+      if (this.source !== source) return;
+      this.restingPositionSeconds = this.currentDurationSeconds;
+      this.source.disconnect();
+      this.source = null;
+      onEnded?.();
+    };
     source.start(0, offsetSeconds);
 
     this.source = source;
@@ -60,6 +70,7 @@ export class WebAudioOutput implements AudioOutput {
     if (!this.source) return;
 
     this.restingPositionSeconds = this.positionSeconds();
+    this.source.onended = null;
     try {
       this.source.stop();
     } catch {
