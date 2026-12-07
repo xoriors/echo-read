@@ -1,4 +1,4 @@
-import { ContentUnavailableError, ValidationError } from '../../../shared/domain/errors';
+import { ContentUnavailableError, UpstreamError, ValidationError } from '../../../shared/domain/errors';
 import { groundingSourceOf } from '../../../shared/domain/groundingSource';
 import { isSummaryMode, type ReadMode } from '../../../shared/domain/readMode';
 import { splitArticleIntoParts } from '../../domain/articleParts';
@@ -86,6 +86,16 @@ export class ReadArticleUseCase {
           }),
         ),
       );
+      const cut = results.findIndex((result) => result.incomplete);
+      if (cut !== -1) {
+        // An empty part is fine when the model finished: that part was page
+        // chrome. An empty or partial part it did not finish is lost text,
+        // and dropping it would narrate an article with a hole in it.
+        throw new UpstreamError(
+          `The AI stopped partway through part ${start + cut + 1} of ${parts.length} of the article. Please try again.`,
+          502,
+        );
+      }
       cleaned.push(...results.map((result) => result.text.trim()));
     }
 

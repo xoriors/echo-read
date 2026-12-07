@@ -60,5 +60,11 @@ function seamBefore(text: string, limit: number): number {
     if (best >= floor) return best;
   }
 
-  return limit;
+  // No seam: cut at the limit, but never between the two halves of a
+  // surrogate pair, which would leave both halves unreadable.
+  return limit > 1 && isHighSurrogate(text.charCodeAt(limit - 1)) ? limit - 1 : limit;
+}
+
+function isHighSurrogate(code: number): boolean {
+  return code >= 0xd800 && code <= 0xdbff;
 }
