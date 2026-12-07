@@ -27,6 +27,13 @@ export interface AnalysisResult {
   text: string;
   /** Pages the model grounded on; empty unless `useWebSearch` was set. */
   sources: GroundingSource[];
+  /**
+   * The model stopped before finishing its answer: the prompt or the reply
+   * was blocked, or it ran out of output. `text` is then partial or empty,
+   * which a caller stitching answers together must not mistake for a part
+   * that simply had nothing in it.
+   */
+  incomplete?: boolean;
 }
 
 /**

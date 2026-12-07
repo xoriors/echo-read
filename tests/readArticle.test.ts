@@ -48,6 +48,13 @@ const unbroken = 'x'.repeat(45_000);
 const hardCut = splitArticleIntoParts(unbroken);
 check(hardCut.join('') === unbroken && hardCut.every((p) => p.length <= MAX_ARTICLE_PART_CHARACTERS), 'text with no seams is still cut, without loss');
 
+const emoji = '文'.repeat(19_999) + '😀' + '末';
+const emojiParts = splitArticleIntoParts(emoji);
+check(
+  emojiParts.join('') === emoji && emojiParts[1]?.startsWith('😀'),
+  'a hard cut never splits a surrogate pair',
+);
+
 // --- Reading -----------------------------------------------------------------
 class StaticFetcher implements ArticleFetcher {
   readonly name = 'static';
@@ -102,6 +109,38 @@ await new ReadArticleUseCase(new StaticFetcher(long), summaryAnalyzer, silent).e
 });
 check(summaryAnalyzer.prompts.length === 1, 'a summary is one call');
 check(summaryAnalyzer.prompts[0].includes('Paragraph 2000.'), 'and sees the end of the article too');
+
+/** Blocks one part, the way Gemini reports a block: no text, not finished. */
+class BlockingAnalyzer extends EchoAnalyzer {
+  async analyze(request: AnalysisRequest): Promise<AnalysisResult> {
+    const result = await super.analyze(request);
+    return request.prompt.userPrompt.includes('part 2 of') ? { text: '', sources: [], incomplete: true } : result;
+  }
+}
+
+let blockedError: unknown = null;
+try {
+  await new ReadArticleUseCase(new StaticFetcher(long), new BlockingAnalyzer(), silent).execute({
+    url: 'https://example.com/long',
+    readMode: 'full',
+  });
+} catch (error) {
+  blockedError = error;
+}
+check(blockedError instanceof Error && /part 2 of/.test(blockedError.message), 'a blocked part fails the read instead of leaving a hole');
+
+/** A part that was all page chrome comes back empty, and finished. */
+class ChromeAnalyzer extends EchoAnalyzer {
+  async analyze(request: AnalysisRequest): Promise<AnalysisResult> {
+    const result = await super.analyze(request);
+    return request.prompt.userPrompt.includes('part 2 of') ? { text: '', sources: [] } : result;
+  }
+}
+const withChrome = await new ReadArticleUseCase(new StaticFetcher(long), new ChromeAnalyzer(), silent).execute({
+  url: 'https://example.com/long',
+  readMode: 'full',
+});
+check(withChrome.text.includes('Paragraph 2000.'), 'a part that was only page chrome is simply left out');
 
 console.log(failures.length === 0 ? '\nDONE all passed' : `\nDONE ${failures.length} failed`);
 process.exit(failures.length === 0 ? 0 : 1);

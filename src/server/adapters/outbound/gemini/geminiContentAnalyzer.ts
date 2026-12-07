@@ -73,10 +73,31 @@ export class GeminiContentAnalyzer implements ContentAnalyzer {
         return {
           text: response.text?.trim() ?? '',
           sources: useWebSearch ? readGroundingSources(response) : [],
+          incomplete: isIncomplete(response),
         };
       },
     });
   }
+}
+
+/** Finish reasons that mean the answer is whole. */
+const COMPLETE_FINISH_REASONS = new Set(['STOP', 'FINISH_REASON_UNSPECIFIED']);
+
+/**
+ * Whether the reply was cut short. A blocked reply carries no text and the
+ * SDK reports it as `undefined` rather than throwing, so without this a
+ * block reads as an empty answer.
+ */
+function isIncomplete(response: unknown): boolean {
+  const { promptFeedback, candidates } = response as {
+    promptFeedback?: { blockReason?: string };
+    candidates?: Array<{ finishReason?: string }>;
+  };
+
+  if (promptFeedback?.blockReason) return true;
+  const candidate = candidates?.[0];
+  if (!candidate) return true;
+  return !!candidate.finishReason && !COMPLETE_FINISH_REASONS.has(candidate.finishReason);
 }
 
 function readGroundingSources(response: unknown): GroundingSource[] {
