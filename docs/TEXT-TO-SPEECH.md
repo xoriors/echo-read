@@ -84,7 +84,7 @@ between words rather than sent whole.
 
 ```ts
 POST /api/generate-speech
-{ "text": "...", "voiceName": "Kore", "preferredModel": "gemini-2.5-flash-preview-tts" }
+{ "text": "...", "voiceName": "Kore", "preferredModel": "gemini-3.8-flash-lite-tts" }
 ```
 
 `preferredModel` is whatever the previous answer's `model` was, and is absent
@@ -103,9 +103,15 @@ Models are tried **in order**:
 
 | # | Model |
 |---|-------|
-| 1 | `gemini-2.5-flash-preview-tts` |
-| 2 | `gemini-3.1-flash-tts-preview` |
-| 3 | `gemini-2.5-pro-preview-tts` |
+| 1 | `gemini-3.8-flash-lite-tts` (fast, high-volume) |
+| 2 | `gemini-3.8-flash-tts` (studio quality) |
+| 3 | `gemini-2.5-flash-preview-tts` (legacy safety net, past its earliest shutdown date) |
+
+The chain lives in `geminiModels.ts` and is overridden with `GEMINI_TTS_MODELS`.
+The 3.8 models answer with a WAV file, the older ones with headerless
+`audio/L16;rate=24000`; `speechAudio.ts` turns either into 24 kHz mono PCM
+(stripping the header, mixing down and resampling as needed), so the browser
+decodes one format whichever model spoke.
 
 `callWithModelFallback` gives each model **3 attempts** with exponential
 backoff (1s → 2s → 4s, capped at 8s), honouring the provider's own
@@ -122,8 +128,8 @@ Worst case before the caller hears anything: 3 models × 3 attempts, plus waits.
 
 #### Same voice on every part
 
-Falling back changes the voice. `Kore` on `gemini-2.5-pro-preview-tts` is not
-the `Kore` of `gemini-2.5-flash-preview-tts`, and a narrator that changes
+Falling back changes the voice. `Kore` on `gemini-3.8-flash-tts` is not
+the `Kore` of `gemini-3.8-flash-lite-tts`, and a narrator that changes
 between parts is the seam a listener notices most. So every answer carries the
 `model` that rendered it, the browser's `HttpSpeechGateway` sends it back as
 `preferredModel` with the next request, and the server moves that model to the
@@ -206,8 +212,8 @@ text to Gemini too. Making TTS local would make *one of five* paths local. See
 | Silence, no error | *(fixed)* a batch failure swallowed | `buildStudyPack` now throws |
 | Wrong pitch/speed | Sample-rate mismatch | `NARRATION_SAMPLE_RATE` must equal `GEMINI_TTS_SAMPLE_RATE` |
 
-The free tier is the practical ceiling: **20 requests** for
-`gemini-2.5-flash-preview-tts`. The first three parts of a document are short
+The free tier is the practical ceiling (it was **20 requests** a day for
+`gemini-2.5-flash-preview-tts`; check the current limit for the 3.8 models). The first three parts of a document are short
 (300, 900 and 2700 characters) and every part after them is 4000, so a long
 article costs three requests more than its length alone would suggest; twenty
 requests are roughly 70,000 characters of narration per day — two long

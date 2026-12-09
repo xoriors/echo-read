@@ -41,6 +41,9 @@ the environment, so CI and hosting platforms can inject them without a file.
 | Variable | Required | Purpose |
 | --- | --- | --- |
 | `GEMINI_API_KEY` | yes | Article clean-up, summarisation, PDF reading, text-to-speech |
+| `GEMINI_<JOB>_MODELS` | no | Comma-separated model chain for one job: `READING`, `BRIEF`, `RANKING`, `STUDY` or `CHAT`. Defaults are in `src/server/adapters/outbound/gemini/geminiModels.ts` |
+| `GEMINI_TEXT_MODELS` | no | One chain for every text job that has no job-specific override |
+| `GEMINI_TTS_MODELS` | no | Model chain for narration |
 | `BROWSERLESS_API_KEY` | no | Remote-browser fallback for pages that need JavaScript to render |
 | `PORT` | no | Defaults to `3000` |
 

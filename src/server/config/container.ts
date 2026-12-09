@@ -10,7 +10,8 @@ import { PaperBriefQueue } from '../application/paperBriefQueue';
 import type { ReadingListRepository } from '../application/ports/readingListRepository';
 import { DiscoverPapersUseCase } from '../application/usecases/discoverPapers';
 import { GeminiClientProvider } from '../adapters/outbound/gemini/geminiClient';
-import { DEFAULT_TEXT_MODELS, GeminiContentAnalyzer } from '../adapters/outbound/gemini/geminiContentAnalyzer';
+import { GeminiContentAnalyzer } from '../adapters/outbound/gemini/geminiContentAnalyzer';
+import { textModelsFor, type TextTask } from '../adapters/outbound/gemini/geminiModels';
 import { DEFAULT_TTS_MODELS, GeminiSpeechSynthesizer } from '../adapters/outbound/gemini/geminiSpeechSynthesizer';
 import { ConsoleLogger } from '../adapters/outbound/logging/consoleLogger';
 import { migrate } from '../adapters/outbound/sqlite/migrations';
@@ -80,13 +81,18 @@ export function createServerContainer(config: ServerConfig): ServerContainer {
 
   const geminiClients = new GeminiClientProvider(config.geminiApiKey);
 
-  // Each model list is tried in order, so an overloaded model is retried a few
-  // times and then abandoned for the next one.
-  const analyzer = new GeminiContentAnalyzer(
-    geminiClients,
-    logger,
-    config.geminiTextModels.length > 0 ? config.geminiTextModels : DEFAULT_TEXT_MODELS,
-  );
+  // Each job has its own model chain (see geminiModels), tried in order, so an
+  // overloaded model is retried a few times and then abandoned for the next.
+  const analyzerFor = (task: TextTask): GeminiContentAnalyzer =>
+    new GeminiContentAnalyzer(
+      geminiClients,
+      logger,
+      textModelsFor(task, { byTask: config.geminiTaskModels, shared: config.geminiTextModels }),
+    );
+  const readingAnalyzer = analyzerFor('reading');
+  const briefAnalyzer = analyzerFor('brief');
+  const rankingAnalyzer = analyzerFor('ranking');
+  const studyAnalyzer = analyzerFor('study');
   const synthesizer = new GeminiSpeechSynthesizer(
     geminiClients,
     logger,
@@ -106,7 +112,7 @@ export function createServerContainer(config: ServerConfig): ServerContainer {
   const studyRepository = new SqliteStudyRepository(database);
   const pushSender = new VapidPushSender(config.vapidPrivateKey, config.vapidSubject, logger);
 
-  const briefPaper = new BriefPaperUseCase(new ArxivPaperSource(logger), analyzer, logger);
+  const briefPaper = new BriefPaperUseCase(new ArxivPaperSource(logger), briefAnalyzer, logger);
   const readingList = new SqliteReadingListRepository(database);
   const briefQueue = new PaperBriefQueue(readingList, briefPaper, pushSender, logger);
 
@@ -114,15 +120,15 @@ export function createServerContainer(config: ServerConfig): ServerContainer {
     logger,
     database,
     useCases: {
-      readArticle: new ReadArticleUseCase(articleFetcher, analyzer, logger),
-      analyzeVideo: new AnalyzeVideoUseCase(analyzer),
-      summarizeText: new SummarizeTextUseCase(analyzer),
-      readPdf: new ReadPdfUseCase(analyzer),
+      readArticle: new ReadArticleUseCase(articleFetcher, readingAnalyzer, logger),
+      analyzeVideo: new AnalyzeVideoUseCase(readingAnalyzer),
+      summarizeText: new SummarizeTextUseCase(readingAnalyzer),
+      readPdf: new ReadPdfUseCase(readingAnalyzer),
       briefPaper,
-      discoverPapers: new DiscoverPapersUseCase([new HuggingFaceDailyFeed(), new ArxivListingFeed()], analyzer, logger),
+      discoverPapers: new DiscoverPapersUseCase([new HuggingFaceDailyFeed(), new ArxivListingFeed()], rankingAnalyzer, logger),
       speakText: new SpeakTextUseCase(synthesizer),
-      buildStudyPack: new BuildStudyPackUseCase(analyzer, logger),
-      checkExplanation: new CheckExplanationUseCase(analyzer, logger),
+      buildStudyPack: new BuildStudyPackUseCase(studyAnalyzer, logger),
+      checkExplanation: new CheckExplanationUseCase(studyAnalyzer, logger),
       sendReminders: new SendRemindersUseCase(studyRepository, pushSender, logger),
     },
     studyRepository,

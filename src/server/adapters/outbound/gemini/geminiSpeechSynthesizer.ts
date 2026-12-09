@@ -3,23 +3,22 @@ import type { Logger } from '../../../application/ports/logger';
 import type { SpeechSynthesizer, SynthesizedSpeech } from '../../../application/ports/speechSynthesizer';
 import type { GeminiClientProvider } from './geminiClient';
 import { mapGeminiError } from './geminiErrorMapper';
+import { DEFAULT_TTS_MODEL_CHAIN } from './geminiModels';
 import { callWithModelFallback } from './modelFallback';
+import { TARGET_SAMPLE_RATE, UnsupportedSpeechAudioError, normalizeSpeechAudio } from './speechAudio';
 
-export const DEFAULT_TTS_MODEL = 'gemini-2.5-flash-preview-tts';
+export const DEFAULT_TTS_MODEL = DEFAULT_TTS_MODEL_CHAIN[0];
 
 /**
- * Speech alternatives, tried in order. All three emit the same 24 kHz PCM, so
- * falling back changes which voice model renders the audio but not how the
- * client has to decode it.
+ * Speech alternatives, tried in order. Generations differ in what they send
+ * back (headerless PCM or a WAV file), so every answer is normalised to the
+ * same 24 kHz PCM: falling back changes which voice model renders the audio
+ * but not how the client has to decode it.
  */
-export const DEFAULT_TTS_MODELS: readonly string[] = [
-  DEFAULT_TTS_MODEL,
-  'gemini-3.1-flash-tts-preview',
-  'gemini-2.5-pro-preview-tts',
-];
+export const DEFAULT_TTS_MODELS: readonly string[] = DEFAULT_TTS_MODEL_CHAIN;
 
-/** Sample rate of the PCM stream Gemini's TTS models return. */
-export const GEMINI_TTS_SAMPLE_RATE = 24_000;
+/** Sample rate of the PCM stream the browser decodes. */
+export const GEMINI_TTS_SAMPLE_RATE = TARGET_SAMPLE_RATE;
 
 export class GeminiSpeechSynthesizer implements SpeechSynthesizer {
   readonly sampleRate = GEMINI_TTS_SAMPLE_RATE;
@@ -48,11 +47,20 @@ export class GeminiSpeechSynthesizer implements SpeechSynthesizer {
           },
         });
 
-        const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-        if (!base64Audio) throw new UpstreamError('No audio data received from API.');
+        const inline = response.candidates?.[0]?.content?.parts?.find((part) => part.inlineData?.data)?.inlineData;
+        if (!inline?.data) throw new UpstreamError('No audio data received from API.');
+
+        let pcm: string;
+        try {
+          pcm = normalizeSpeechAudio(inline.data, inline.mimeType);
+        } catch (error) {
+          if (!(error instanceof UnsupportedSpeechAudioError)) throw error;
+          this.logger.warn('Speech audio in an unsupported format', { model, mimeType: inline.mimeType, reason: error.message });
+          throw new UpstreamError('The speech model returned audio in a format this app cannot play.');
+        }
 
         renderedBy = model;
-        return base64Audio;
+        return pcm;
       },
     });
 
