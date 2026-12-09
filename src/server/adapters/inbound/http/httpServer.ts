@@ -17,6 +17,7 @@ const JSON_BODY_LIMIT = '50mb';
 export interface HttpServerOptions {
   useCases: ContentUseCases & { speakText: SpeakTextUseCase } & Pick<StudyUseCases, 'buildStudyPack' | 'checkExplanation'>;
   studyRepository: StudyUseCases['studyRepository'];
+  studyModel: StudyUseCases['studyModel'];
   logger: Logger;
   isProduction: boolean;
   sessionSecret: string;
@@ -31,6 +32,7 @@ export interface HttpServerOptions {
 export async function createHttpServer({
   useCases,
   studyRepository,
+  studyModel,
   logger,
   isProduction,
   sessionSecret,
@@ -50,6 +52,7 @@ export async function createHttpServer({
       buildStudyPack: useCases.buildStudyPack,
       checkExplanation: useCases.checkExplanation,
       studyRepository,
+      studyModel,
     }),
   );
   app.use(pushRouter({ ...push, studyRepository }));

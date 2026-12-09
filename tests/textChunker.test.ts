@@ -102,13 +102,39 @@ check(
 );
 check(narration.locate(0).chunkIndex === 0, 'the first character is in the first part');
 check(
-  narration.locate(narration.chunks[1].startOffset + 5).chunkIndex === 1,
+  narration.locate(narration.chunks[1].sourceOffset + 5).chunkIndex === 1,
   'a character just inside the second part locates to it',
 );
 check(
-  narration.locate(narration.spokenLength - 1).chunkIndex === narration.chunkCount - 1,
+  narration.locate(ARTICLE.length - 1).chunkIndex === narration.chunkCount - 1,
   'the last character is in the last part',
 );
+check(
+  narration.chunks.every((chunk) => ARTICLE.slice(chunk.sourceOffset, chunk.sourceOffset + chunk.text.length) === chunk.text),
+  'each part knows where it sits in the text the reader sees',
+);
+
+// Offsets are into the visible text, not the trimmed parts: an intro line,
+// a blank line, then a long paragraph. Before this, tapping deep in the
+// paragraph played from a few characters later than the tapped word.
+const intro = 'Title of the piece.\n\n   ';
+const body = Array.from({ length: 40 }, (_, i) => `Sentence number ${i} says something.`).join(' ');
+const visible = intro + body;
+const spaced = Narration.of(visible);
+const tapped = visible.indexOf('Sentence number 30');
+const landed = spaced.locate(tapped);
+const landedChunk = spaced.chunks[landed.chunkIndex];
+check(
+  landedChunk.text.slice(landed.characterInChunk).startsWith('Sentence number 30'),
+  `a tap after skipped whitespace plays from the tapped word (got "${landedChunk.text.slice(landed.characterInChunk, landed.characterInChunk + 18)}")`,
+);
+const gap = spaced.chunks[1].sourceOffset - 1;
+check(
+  /\s/.test(visible[gap]) && spaced.locate(gap).chunkIndex === 1 && spaced.locate(gap).characterInChunk === 0,
+  'a tap on the unspoken space between parts starts the next part',
+);
+const midway = spaced.progressAt({ chunkIndex: landed.chunkIndex, chunkProgress: landed.chunkProgress });
+check(Math.floor(midway * visible.length) === tapped, 'progress and locate agree on the visible text, so the highlight sits on the spoken word');
 check(DEFAULT_CHUNKING.maxLength === 4000, 'the ceiling is unchanged, so the cost per document barely moves');
 
 console.log(failures.length === 0 ? '\nDONE all passed' : `\nDONE ${failures.length} failed`);

@@ -68,8 +68,9 @@ export const DEFAULT_THINKING_BY_TASK: Readonly<Record<TextTask, ThinkingEffort>
 export const DEFAULT_DEEP_MODELS: readonly string[] = ['gemini-4-argon', ...DEEP_CHAIN];
 
 /**
- * The 3.8 TTS models replace every earlier speech model (their earliest
- * shutdown was 2026-11-17). The lite one is built for fast, high-volume
+ * The 3.8 TTS models replace every earlier speech model, which Google has
+ * scheduled for shutdown (dates: ai.google.dev/gemini-api/docs/deprecations,
+ * where they are the earliest possible and have moved before). The lite one is built for fast, high-volume
  * synthesis, which is what narration is; the last entry is the old default,
  * kept only for as long as Google still serves it.
  */

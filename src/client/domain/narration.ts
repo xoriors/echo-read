@@ -5,6 +5,15 @@ export interface NarrationChunk {
   text: string;
   /** Character offset of this chunk within the concatenated chunk text. */
   startOffset: number;
+  /**
+   * Character offset of this chunk within the original `Narration.text`.
+   *
+   * Chunks are trimmed, so the whitespace between them is not spoken and
+   * `startOffset` drifts behind the text the reader sees. Anything that maps
+   * between narration and the visible text (highlighting, tap-to-seek) uses
+   * this instead.
+   */
+  sourceOffset: number;
 }
 
 /** A position expressed as "which chunk, and how far into it". */
@@ -43,9 +52,14 @@ export class Narration {
 
   static of(text: string, policy: ChunkingPolicy = DEFAULT_CHUNKING): Narration {
     let offset = 0;
+    let cursor = 0;
     const chunks = splitIntoChunks(text, policy).map((chunkText, index) => {
-      const chunk: NarrationChunk = { index, text: chunkText, startOffset: offset };
+      // Each chunk is a contiguous, trimmed slice of the text, in order.
+      const found = text.indexOf(chunkText, cursor);
+      const sourceOffset = found >= 0 ? found : cursor;
+      const chunk: NarrationChunk = { index, text: chunkText, startOffset: offset, sourceOffset };
       offset += chunkText.length;
+      cursor = sourceOffset + chunkText.length;
       return chunk;
     });
 
@@ -72,25 +86,33 @@ export class Narration {
     return index >= 0 && index < this.chunks.length;
   }
 
-  /** Overall progress through the document, 0–1. */
+  /**
+   * Overall progress through the document, 0–1, as a fraction of `text` — the
+   * text the reader sees — so `progress * text.length` lands on the word being
+   * spoken.
+   */
   progressAt({ chunkIndex, chunkProgress }: Omit<NarrationPosition, 'characterInChunk'>): number {
     const chunk = this.chunkAt(chunkIndex);
-    if (!chunk || this.spokenLength === 0) return 0;
+    if (!chunk || this.text.length === 0) return 0;
 
-    const consumed = chunk.startOffset + clamp01(chunkProgress) * chunk.text.length;
-    return clamp01(consumed / this.spokenLength);
+    const consumed = chunk.sourceOffset + clamp01(chunkProgress) * chunk.text.length;
+    return clamp01(consumed / this.text.length);
   }
 
-  /** Inverse of {@link progressAt}: which chunk covers this character index. */
+  /**
+   * Inverse of {@link progressAt}: which chunk covers this index into `text`.
+   * An index in the unspoken whitespace between two chunks lands at the start
+   * of the next one.
+   */
   locate(characterIndex: number): NarrationPosition {
     if (this.isEmpty) return { chunkIndex: 0, chunkProgress: 0, characterInChunk: 0 };
 
     const target = Math.max(0, characterIndex);
     const chunk =
-      this.chunks.find((candidate) => target < candidate.startOffset + candidate.text.length) ??
+      this.chunks.find((candidate) => target < candidate.sourceOffset + candidate.text.length) ??
       this.chunks[this.chunks.length - 1];
 
-    const within = Math.min(Math.max(target - chunk.startOffset, 0), chunk.text.length);
+    const within = Math.min(Math.max(target - chunk.sourceOffset, 0), chunk.text.length);
     return {
       chunkIndex: chunk.index,
       chunkProgress: chunk.text.length > 0 ? clamp01(within / chunk.text.length) : 0,

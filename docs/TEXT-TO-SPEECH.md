@@ -105,7 +105,7 @@ Models are tried **in order**:
 |---|-------|
 | 1 | `gemini-3.8-flash-lite-tts` (fast, high-volume) |
 | 2 | `gemini-3.8-flash-tts` (studio quality) |
-| 3 | `gemini-2.5-flash-preview-tts` (legacy safety net, past its earliest shutdown date) |
+| 3 | `gemini-2.5-flash-preview-tts` (legacy safety net, scheduled for shutdown; see [Gemini deprecations](https://ai.google.dev/gemini-api/docs/deprecations)) |
 
 The chain lives in `geminiModels.ts` and is overridden with `GEMINI_TTS_MODELS`.
 The 3.8 models answer with a WAV file, the older ones with headerless
