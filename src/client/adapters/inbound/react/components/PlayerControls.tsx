@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { PLAYBACK_SPEEDS, PlaybackState, formatTimecode } from '../../../../domain/playback';
 import type { NarrationSnapshot } from '../../../../application/narrationPlayer';
 import { Checkbox, LabelledSelect } from './controls';
-import { ChevronUpIcon, NextIcon, PauseIcon, PlayIcon, RewindIcon, SlidersIcon, StopIcon } from './icons';
+import { ChevronUpIcon, LoaderIcon, NextIcon, PauseIcon, PlayIcon, RewindIcon, SlidersIcon, StopIcon } from './icons';
 import { SLEEP_TIMER_OPTIONS } from '../hooks/useSleepTimer';
 
 export interface ReadingPreferences {
@@ -75,6 +75,8 @@ export function PlayerControls({
   const barHeight = useMeasuredHeight(barRef);
 
   const isPlaying = narration.state === PlaybackState.Playing;
+  // Speech for the next part is being made: the wait is real, so it is shown.
+  const isBuffering = narration.state === PlaybackState.Buffering;
   const hasMoreParts = narration.chunkIndex + 1 < narration.chunkCount;
   const dimmed = `transition-opacity duration-500 ${enabled ? 'opacity-100' : 'opacity-50 pointer-events-none'}`;
 
@@ -121,6 +123,11 @@ export function PlayerControls({
                   with the disclosure shut, which is where a reader who set a
                   sleep timer and put the phone down will leave it. */}
               <div className="flex flex-col items-start justify-center text-xs text-muted leading-tight min-w-0">
+                {isBuffering && (
+                  <span className="whitespace-nowrap text-blue-300" role="status">
+                    Generating audio…
+                  </span>
+                )}
                 {narration.chunkCount > 1 && (
                   <span className="whitespace-nowrap">
                     Part {narration.chunkIndex + 1} of {narration.chunkCount}
@@ -143,8 +150,10 @@ export function PlayerControls({
                   className="bg-blue-600 text-white rounded-full p-3 sm:p-4 hover:bg-blue-500 transition-transform transform hover:scale-110 disabled:bg-gray-600 disabled:cursor-not-allowed"
                   disabled={!enabled}
                   aria-label={isPlaying ? 'Pause' : 'Play'}
+                  title={isBuffering ? 'Generating audio…' : undefined}
+                  aria-busy={isBuffering}
                 >
-                  {isPlaying ? <PauseIcon /> : <PlayIcon />}
+                  {isBuffering ? <LoaderIcon /> : isPlaying ? <PauseIcon /> : <PlayIcon />}
                 </button>
                 <TransportButton onClick={onStop} disabled={!enabled} label="Stop">
                   <StopIcon />

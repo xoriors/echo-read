@@ -101,6 +101,11 @@ const check = (ok, label) => {
   if (!ok) failures.push(label);
 };
 
+/** How long the fake speech service takes, so the wait can be seen. */
+let speechDelayMs = 0;
+/** Bytes of 16-bit PCM at 24 kHz per clip: 4,800 is a tenth of a second. */
+let speechBytes = 4_800;
+
 async function openApp(viewport) {
   const page = await browser.newPage({ viewport, isMobile: viewport.width < 640, deviceScaleFactor: SCREENSHOTS ? 2 : 1 });
   page.on('pageerror', (e) => console.log('  [page error]', String(e).slice(0, 200)));
@@ -156,11 +161,12 @@ async function openApp(viewport) {
   const spoken = [];
   await page.route('**/api/generate-speech', async (r) => {
     spoken.push(JSON.parse(r.request().postData() ?? '{}').text);
+    if (speechDelayMs) await new Promise((resolve) => setTimeout(resolve, speechDelayMs));
     // A tenth of a second of silence: 16-bit PCM at 24 kHz.
     await r.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ base64Audio: Buffer.alloc(4_800).toString('base64'), model: 'test-tts' }),
+      body: JSON.stringify({ base64Audio: Buffer.alloc(speechBytes).toString('base64'), model: 'test-tts' }),
     });
   });
 
@@ -208,10 +214,43 @@ async function openApp(viewport) {
     await brief.screenshot({ path: `${SCREENSHOTS}/paper-desktop.png` });
   }
 
+  speechDelayMs = 1_500;
   await page.locator('section[aria-label="TL;DR"] button', { hasText: 'Listen' }).click();
+  const tldrListen = page.locator('section[aria-label="TL;DR"] button').first();
+  await page.waitForFunction(() => document.querySelector('section[aria-label="TL;DR"] button')?.getAttribute('aria-busy') === 'true');
+  check((await tldrListen.textContent())?.includes('Generating audio'), 'Listen shows that audio is being made while the reader waits');
+  check(await page.locator('button[aria-label="Play"][aria-busy="true"]').count() === 1, 'and so does the player');
+  if (SCREENSHOTS) await page.screenshot({ path: `${SCREENSHOTS}/paper-listen-loading.png` });
+  speechDelayMs = 0;
+  await page.waitForFunction(() => document.querySelector('section[aria-label="TL;DR"] button')?.getAttribute('aria-busy') !== 'true');
+  check((await tldrListen.textContent())?.trim() === 'Listen', 'the button returns to Listen once audio plays');
   await page.waitForFunction(() => document.querySelector('section[aria-label="TL;DR"] button')?.getAttribute('aria-pressed') === 'true');
   await page.waitForTimeout(300);
   check(spoken.some((said) => said.includes('Spacing a model')), 'Listen on a layer speaks that layer');
+
+  // Read along: the layer being heard is shown word by word, and a tap on a word plays from there.
+  speechBytes = 24_000 * 2 * 4;
+  await page.getByRole('button', { name: /Settings/ }).click();
+  await page.getByLabel('Highlight Text').check();
+  await page.getByLabel('Tap to Play From Word').check();
+  await page.getByLabel('Auto-Scroll').check();
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  const readAlong = page.locator('section[aria-label="Now reading"]');
+  await readAlong.waitFor();
+  check((await readAlong.textContent())?.includes('Now reading: TL;DR'), 'the layer being heard is shown to read along');
+  await page.waitForSelector('#active-highlight-word');
+  check(true, 'the word being spoken is highlighted');
+  if (SCREENSHOTS) await page.screenshot({ path: `${SCREENSHOTS}/paper-read-along.png` });
+  const before = spoken.length;
+  const word = readAlong.locator('p').last();
+  const box = await word.boundingBox();
+  await page.mouse.click(box.x + box.width * 0.6, box.y + box.height - 6);
+  await page.waitForTimeout(500);
+  check(spoken.length > before && !spoken[spoken.length - 1].startsWith('Spaced Retrieval'), 'tapping a word plays from there');
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await readAlong.waitFor({ state: 'detached' });
+  check(true, 'stopping returns to the plain brief');
+  speechBytes = 4_800;
   check(!spoken.some((said) => said.includes('Lessons learned')), 'and only that layer');
 
   await page.locator('summary', { hasText: '§2 Method' }).click();
