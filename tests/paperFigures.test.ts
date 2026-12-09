@@ -1,0 +1,135 @@
+/**
+ * A paper's figures, tables and algorithms, collected from arXiv's HTML.
+ *
+ * The markup below follows what LaTeXML writes today, checked against real
+ * papers: captioned figures with nested panels, an uncaptioned wrapper around
+ * two captioned algorithms, tables with header rows, images as `<img>` or as
+ * an SVG `<object>`, and older renderings whose images sit beside the page.
+ */
+import type { PaperSource } from '../src/server/application/ports/paperSource';
+import { PaperFiguresUseCase } from '../src/server/application/usecases/paperFigures';
+import { figuresFrom } from '../src/server/application/usecases/briefPaper';
+import { parseArxivHtml, prettyTex } from '../src/server/domain/arxivHtml';
+import { arxivLinks } from '../src/shared/domain/arxiv';
+import { briefToMarkdown, type PaperBrief } from '../src/shared/domain/paperBrief';
+
+const failures: string[] = [];
+const check = (ok: boolean, label: string): void => {
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}`);
+  if (!ok) failures.push(label);
+};
+
+const HTML = `<html><body><article class="ltx_document">
+<section id="S1" class="ltx_section"><h2 class="ltx_title"><span class="ltx_tag">1 </span>Introduction</h2>
+<figure id="S1.F1" class="ltx_figure"><object type="image/svg+xml" data="2512.24601v3/scaling_plot.svg" width="452" height="124"></object>
+<figcaption class="ltx_caption"><span class="ltx_tag ltx_tag_figure"><span class="ltx_text">Figure 1</span>: </span><span class="ltx_text">Scaling from <math alttext="2^{13}" class="ltx_Math"><mn>2</mn></math> to <math alttext="2^{20}"></math> tokens &amp; beyond.</span></figcaption></figure>
+</section>
+<section id="S2" class="ltx_section"><h2 class="ltx_title"><span class="ltx_tag">2 </span>Method</h2>
+<figure id="S2.tab1" class="ltx_table">
+<figure id="algorithm1" class="ltx_float ltx_algorithm ltx_figure_panel"><figcaption class="ltx_caption"><span class="ltx_tag ltx_tag_float"><span class="ltx_text">Algorithm&nbsp;1</span> </span>A recursive model around <math alttext="\\mathcal{M}"></math>.</figcaption>
+<div class="ltx_listing"><div class="ltx_listingline"><span>Input: prompt <math alttext="P"></math></span></div>
+<div class="ltx_listingline"><span>state <math alttext="\\leftarrow"></math> InitREPL(P)</span></div></div></figure>
+<figure id="algorithm2" class="ltx_float ltx_algorithm ltx_figure_panel"><figcaption class="ltx_caption"><span class="ltx_tag ltx_tag_float">Algorithm 2 </span>A worse scaffold.</figcaption>
+<div class="ltx_listing"><div class="ltx_listingline">actions <math alttext="\\leftarrow\\{Finish,\\,Exec\\}"></math></div></div></figure>
+</figure>
+<section id="S2.SS1" class="ltx_subsection"><h3 class="ltx_title"><span class="ltx_tag">2.1 </span>Panels</h3>
+<figure id="S2.F2" class="ltx_figure">
+<figure id="S2.F2.sf1" class="ltx_figure ltx_figure_panel"><img src="2512.24601v3/figures/a.png"><figcaption class="ltx_caption"><span class="ltx_tag">(a) </span>Left.</figcaption></figure>
+<figure id="S2.F2.sf2" class="ltx_figure ltx_figure_panel"><img src="2512.24601v3/figures/b.png"><figcaption class="ltx_caption"><span class="ltx_tag">(b) </span>Right.</figcaption></figure>
+<figcaption class="ltx_caption"><span class="ltx_tag ltx_tag_figure">Figure 2: </span>Two panels.</figcaption></figure>
+</section></section>
+<section id="S3" class="ltx_section"><h2 class="ltx_title"><span class="ltx_tag">3 </span>Results</h2>
+<figure id="S3.T1" class="ltx_table"><figcaption class="ltx_caption"><span class="ltx_tag ltx_tag_table"><span>Table 1</span>: </span>Scores <math alttext="\\pm"></math> std.</figcaption>
+<table class="ltx_tabular"><tbody><tr><th>Model</th><th>Score</th></tr><tr><td>RLM</td><td>91.2 <math alttext="\\pm"></math> 0.3</td></tr><tr><td></td><td></td></tr></tbody></table></figure>
+<figure id="S3.F3" class="ltx_figure"><img src="https://evil.example/track.png"><img src="javascript:alert(1)"><img src="x3.png"><figcaption class="ltx_caption">Figure 3: Plain-text label.</figcaption></figure>
+</section>
+<section id="bib" class="ltx_bibliography"><figure id="bib.F9" class="ltx_figure"><figcaption>Not a figure of the paper</figcaption></figure></section>
+</article>
+<figure id="footer.F1"><figcaption>Figure 99: page chrome</figcaption></figure>
+</body></html>`;
+
+const parsed = parseArxivHtml(HTML);
+const byId = new Map(parsed.figures.map((figure) => [figure.id, figure]));
+
+check(
+  parsed.figures.map((figure) => figure.id).join(' ') === 'S1.F1 algorithm1 algorithm2 S2.F2 S3.T1 S3.F3 bib.F9',
+  `figures in reading order, wrappers looked through, panels kept inside their figure (${parsed.figures.map((figure) => figure.id).join(' ')})`,
+);
+check(!byId.has('footer.F1'), 'nothing after the article is collected');
+
+const scaling = byId.get('S1.F1')!;
+check(scaling.label === 'Figure 1' && scaling.kind === 'figure', 'the printed label and the kind');
+check(scaling.caption === 'Scaling from 2^13 to 2^20 tokens & beyond.', `the caption reads as text, maths included (${scaling.caption})`);
+check(scaling.sources[0] === '2512.24601v3/scaling_plot.svg', 'an SVG object counts as an image');
+check(scaling.sectionId === 'S1', 'the section it sits in');
+
+const algorithm = byId.get('algorithm1')!;
+check(algorithm.kind === 'algorithm' && algorithm.label === 'Algorithm 1', `an algorithm is an algorithm (${algorithm.label})`);
+check(algorithm.caption === 'A recursive model around M .', `its caption (${algorithm.caption})`);
+check(algorithm.lines.join(' / ') === 'Input: prompt P / state ← InitREPL(P)', `its lines (${algorithm.lines.join(' / ')})`);
+check(byId.get('algorithm2')!.lines[0] === 'actions ←{Finish, Exec}', `escaped braces stay (${byId.get('algorithm2')!.lines[0]})`);
+
+const panels = byId.get('S2.F2')!;
+check(panels.label === 'Figure 2' && panels.caption === 'Two panels.', 'a figure with panels keeps its own caption');
+check(panels.sources.length === 2 && panels.sectionId === 'S2.SS1', 'and every panel image, in its subsection');
+
+const table = byId.get('S3.T1')!;
+check(table.kind === 'table' && table.label === 'Table 1', 'a table is a table');
+check(JSON.stringify(table.rows) === JSON.stringify([['Model', 'Score'], ['RLM', '91.2 ± 0.3']]), `its cells, empty rows dropped (${JSON.stringify(table.rows)})`);
+
+const plain = byId.get('S3.F3')!;
+check(plain.label === 'Figure 3' && plain.caption === 'Plain-text label.', 'a label printed as caption text is still found');
+check(byId.get('bib.F9')!.sectionId === null, 'a figure in the bibliography has no outline section');
+
+// --- Links -------------------------------------------------------------------
+const paper = { id: '2512.24601', version: 3 };
+const figures = figuresFrom(paper, parsed);
+const resolved = figures.find((figure) => figure.id === 'S3.F3')!;
+check(
+  resolved.images.length === 1 && resolved.images[0] === 'https://arxiv.org/html/2512.24601v3/x3.png',
+  `only arxiv.org images are kept, and a bare file name sits beside the page (${resolved.images.join(', ')})`,
+);
+check(figures[0].images[0] === 'https://arxiv.org/html/2512.24601v3/scaling_plot.svg', 'a path is relative to /html/');
+check(figures[0].url === 'https://arxiv.org/html/2512.24601v3#S1.F1', 'each figure links to itself in the paper');
+check(figures.find((figure) => figure.id === 'S2.F2')!.sectionId === 'S2.SS1', 'a subsection in the outline is linked');
+check(arxivLinks.asset(paper, 'http://arxiv.org/x.png') === null, 'plain http is refused');
+
+check(prettyTex('\\text{sub\\_RLM}_{\\mathcal{M}}') === 'sub_RLM_M', 'TeX reads as text');
+
+// --- In the brief's Markdown -------------------------------------------------
+const markdown = briefToMarkdown({
+  paper: { arxivId: '2512.24601', version: 3, title: 'T', authors: [], published: null, abstract: '', primaryCategory: null, absUrl: 'a', pdfUrl: 'p', htmlUrl: null, codeUrl: null },
+  sections: [],
+  tldr: 't',
+  summary: 's',
+  sectionNotes: [],
+  lessons: [],
+  practical: [],
+  limitations: [],
+  openQuestions: [],
+  keyTerms: [],
+  figures,
+  readFrom: 'html',
+  droppedCitations: 0,
+  generatedAt: '',
+} satisfies PaperBrief);
+check(
+  markdown.includes('## Figures and tables') && markdown.includes('![Figure 2 (2)](https://arxiv.org/html/2512.24601v3/figures/b.png)'),
+  'the Markdown download lists figures with their images',
+);
+
+// --- For briefs written before figures --------------------------------------
+{
+  const source: PaperSource = {
+    record: async () => null,
+    html: async () => ({ html: HTML, version: 3 }),
+    pdf: async () => null,
+  };
+  const listed = await new PaperFiguresUseCase(source).execute({ paper: '2512.24601' });
+  check(listed.length === 7 && listed[0].url.includes('2512.24601v3#'), 'figures can be fetched on their own, pinned to the version served');
+  const none = await new PaperFiguresUseCase({ ...source, html: async () => null }).execute({ paper: '2512.24601' });
+  check(none.length === 0, 'a paper without HTML has none, which is not an error');
+}
+
+console.log(failures.length === 0 ? '\nDONE all passed' : `\nDONE ${failures.length} failed`);
+process.exit(failures.length === 0 ? 0 : 1);

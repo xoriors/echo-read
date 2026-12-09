@@ -26,6 +26,7 @@ import { SqliteStudyRepository } from '../adapters/outbound/sqlite/sqliteStudyRe
 import type { Logger } from '../application/ports/logger';
 import { AskPaperUseCase } from '../application/usecases/askPaper';
 import { BriefPaperUseCase } from '../application/usecases/briefPaper';
+import { PaperFiguresUseCase } from '../application/usecases/paperFigures';
 import { AnalyzeVideoUseCase } from '../application/usecases/analyzeVideo';
 import { ReadArticleUseCase } from '../application/usecases/readArticle';
 import { ReadPdfUseCase } from '../application/usecases/readPdf';
@@ -50,6 +51,7 @@ export interface ServerContainer {
     readPdf: ReadPdfUseCase;
     briefPaper: BriefPaperUseCase;
     askPaper: AskPaperUseCase;
+    paperFigures: PaperFiguresUseCase;
     discoverPapers: DiscoverPapersUseCase;
     speakText: SpeakTextUseCase;
     buildStudyPack: BuildStudyPackUseCase;
@@ -142,6 +144,7 @@ export function createServerContainer(config: ServerConfig): ServerContainer {
       readPdf: new ReadPdfUseCase(readingAnalyzer),
       briefPaper,
       askPaper,
+      paperFigures: new PaperFiguresUseCase(paperSource),
       discoverPapers: new DiscoverPapersUseCase([new HuggingFaceDailyFeed(), new ArxivListingFeed()], rankingAnalyzer, logger),
       speakText: new SpeakTextUseCase(synthesizer),
       buildStudyPack: new BuildStudyPackUseCase(studyAnalyzer, logger),

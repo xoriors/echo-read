@@ -4,6 +4,7 @@ import type {
   BriefPoint,
   KeyTerm,
   PaperBrief,
+  PaperFigure,
   PaperMetadata,
   PaperSection,
   SectionNote,
@@ -102,7 +103,7 @@ export class BriefPaperUseCase {
       sectionedText: sectionedText(parsed.sections),
     });
 
-    return this.assemble(metadata, sections, raw, 'html');
+    return { ...this.assemble(metadata, sections, raw, 'html'), figures: figuresFrom(paper, parsed) };
   }
 
   private async fromPdf(paper: ArxivId, record: ArxivRecord | null, pdf: string): Promise<PaperBrief> {
@@ -111,7 +112,7 @@ export class BriefPaperUseCase {
       { title: metadata.title, authors: metadata.authors, abstract: metadata.abstract },
       pdf,
     );
-    return this.assemble(metadata, [], raw, 'pdf');
+    return { ...this.assemble(metadata, [], raw, 'pdf'), figures: [] };
   }
 
   private async ask(context: Parameters<typeof paperBriefPrompt>[0], pdf?: string): Promise<RawPaperBrief> {
@@ -268,6 +269,22 @@ export function metadataOf(
     htmlUrl: hasHtml ? arxivLinks.html(paper) : null,
     codeUrl: parsed?.codeUrl ?? record?.codeUrl ?? null,
   };
+}
+
+/** The paper's figures, tables and algorithms, with links into it and its images on arxiv.org. */
+export function figuresFrom(paper: ArxivId, parsed: ParsedPaperHtml): PaperFigure[] {
+  const known = new Set(parsed.sections.map((section) => section.id));
+  return parsed.figures.map((figure) => ({
+    id: figure.id,
+    kind: figure.kind,
+    label: figure.label,
+    caption: figure.caption,
+    sectionId: figure.sectionId && known.has(figure.sectionId) ? figure.sectionId : null,
+    url: arxivLinks.section(paper, figure.id),
+    images: figure.sources.map((source) => arxivLinks.asset(paper, source)).filter((url): url is string => url !== null),
+    rows: figure.rows,
+    lines: figure.lines,
+  }));
 }
 
 function outlineEntry(paper: ArxivId, section: ParsedSection): PaperSection {

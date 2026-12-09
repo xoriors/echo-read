@@ -6,6 +6,7 @@ import {
   type AskPaperResponse,
   type BriefPaperResponse,
   type DiscoverPapersResponse,
+  type PaperFiguresResponse,
   type ReadingListResponse,
 } from '../../../../shared/contracts/api';
 import { parseArxivId } from '../../../../shared/domain/arxiv';
@@ -13,6 +14,7 @@ import { ContentUnavailableError, ValidationError } from '../../../../shared/dom
 import type { PaperBriefQueue } from '../../../application/paperBriefQueue';
 import type { ReadingListRepository } from '../../../application/ports/readingListRepository';
 import type { AskPaperUseCase } from '../../../application/usecases/askPaper';
+import type { PaperFiguresUseCase } from '../../../application/usecases/paperFigures';
 import type { DiscoverPapersUseCase } from '../../../application/usecases/discoverPapers';
 import { isPaperChatAction } from '../../../../shared/domain/paperChat';
 import { route } from './errorMiddleware';
@@ -25,6 +27,7 @@ export interface PapersUseCases {
   readingList: ReadingListRepository;
   briefQueue: PaperBriefQueue;
   askPaper: AskPaperUseCase;
+  paperFigures: PaperFiguresUseCase;
 }
 
 /**
@@ -33,7 +36,7 @@ export interface PapersUseCases {
  * Like the study routes, every reading-list route works from the signed owner
  * cookie, never from an id the client sends.
  */
-export function papersRouter({ discoverPapers, readingList, briefQueue, askPaper }: PapersUseCases): Router {
+export function papersRouter({ discoverPapers, readingList, briefQueue, askPaper, paperFigures }: PapersUseCases): Router {
   const router = Router();
   const now = (): string => new Date().toISOString();
 
@@ -100,6 +103,15 @@ export function papersRouter({ discoverPapers, readingList, briefQueue, askPaper
         deep: body.deep === true,
       });
       response.json({ answer } satisfies AskPaperResponse);
+    }),
+  );
+
+  router.post(
+    API_ROUTES.paperFigures,
+    route(async (request, response) => {
+      const paper = (request.body as Record<string, unknown> | null)?.paper;
+      const figures = await paperFigures.execute({ paper: typeof paper === 'string' ? paper : '' });
+      response.json({ figures } satisfies PaperFiguresResponse);
     }),
   );
 

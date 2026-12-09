@@ -2,7 +2,7 @@ import type { PdfSelection, SourceKind } from '../domain/contentSource';
 import type { AppErrorCode } from '../domain/errors';
 import type { GroundingSource } from '../domain/groundingSource';
 import type { DocumentPage } from '../domain/page';
-import type { PaperBrief } from '../domain/paperBrief';
+import type { PaperBrief, PaperFigure } from '../domain/paperBrief';
 import type { DiscoveryRequest, DiscoveryResult, ReadingListItem } from '../domain/paperDiscovery';
 import type { ReadMode, SummaryMode } from '../domain/readMode';
 import type { ExplanationFeedback } from '../domain/explanationFeedback';
@@ -28,6 +28,7 @@ export const API_ROUTES = {
   readingListRemove: '/api/papers/reading-list/remove',
   readingListBrief: '/api/papers/reading-list/brief',
   askPaper: '/api/papers/ask',
+  paperFigures: '/api/papers/figures',
   extractPdf: '/api/extract-pdf',
   generateSpeech: '/api/generate-speech',
   studyPack: '/api/study-pack',
@@ -67,6 +68,15 @@ export interface AskPaperRequest {
   history: ReadonlyArray<Pick<PaperChatTurn, 'role' | 'text'>>;
   /** "Think harder": a stronger model chain at high reasoning effort. */
   deep?: boolean;
+}
+
+export interface PaperFiguresRequest {
+  /** The paper as the brief read it, e.g. `2512.24601v3`. */
+  paper: string;
+}
+
+export interface PaperFiguresResponse {
+  figures: PaperFigure[];
 }
 
 export interface AskPaperResponse {

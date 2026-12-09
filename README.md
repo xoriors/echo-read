@@ -21,6 +21,11 @@ section of the paper that supports them, every layer can be listened to on its
 own (with the spoken words highlighted as you go), and the brief downloads as
 Markdown.
 
+Every figure, table and algorithm in the paper is collected into a
+**Figures and tables** gallery under the summary: thumbnails you can filter by
+kind, each opening full size with its caption, a link to it in the paper, and
+the arrow keys to walk through the rest. Tables come through as real cells.
+
 Under every brief, **Ask about this paper** is a chat grounded in the paper's
 full text: one-tap questions (key numbers, weaknesses, how to implement it),
 answers that cite sections inline, follow-up suggestions, and **diagrams** drawn

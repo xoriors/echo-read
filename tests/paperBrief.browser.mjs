@@ -60,6 +60,28 @@ const BRIEF = {
   limitations: [{ text: 'Not stated by the authors: one model size only, so scaling is untested.', sectionIds: [] }],
   openQuestions: [{ text: 'Does the gain hold for models over 70B parameters?', sectionIds: [] }],
   keyTerms: [{ term: 'Massed retrieval', definition: 'Retrieving all earlier context in one step.', sectionId: 'S2' }],
+  figures: [
+    {
+      id: 'S1.F1', kind: 'figure', label: 'Figure 1', sectionId: 'S1', url: 'https://arxiv.org/html/2512.00001v2#S1.F1',
+      caption: 'Accuracy against input length: spaced retrieval holds steady while massed retrieval falls off past 128K tokens.',
+      images: ['https://arxiv.org/html/2512.00001v2/figures/accuracy.png'], rows: [], lines: [],
+    },
+    {
+      id: 'S2.F2', kind: 'figure', label: 'Figure 2', sectionId: 'S2', url: 'https://arxiv.org/html/2512.00001v2#S2.F2',
+      caption: 'The schedule: each successful retrieval doubles the interval; a failure resets it.',
+      images: ['https://arxiv.org/html/2512.00001v2/figures/schedule.png'], rows: [], lines: [],
+    },
+    {
+      id: 'algorithm1', kind: 'algorithm', label: 'Algorithm 1', sectionId: 'S2', url: 'https://arxiv.org/html/2512.00001v2#algorithm1',
+      caption: 'Spaced retrieval.', images: [], rows: [],
+      lines: ['Input: chunks C, interval t ← 1', 'for each step n do', '  if n mod t = 0 then retrieve(C)', '  t ← success ? 2t : 1'],
+    },
+    {
+      id: 'S3.T1', kind: 'table', label: 'Table 1', sectionId: 'S3', url: 'https://arxiv.org/html/2512.00001v2#S3.T1',
+      caption: 'Accuracy (%) on four long-context benchmarks, mean ± std over 3 seeds.', images: [], lines: [],
+      rows: [['Method', 'NIAH', 'OOLONG', 'CodeQA', 'BrowseComp+'], ['Massed', '71.2 ± 0.4', '40.1 ± 1.1', '38.0 ± 0.9', '22.5 ± 1.3'], ['Spaced (ours)', '84.9 ± 0.3', '52.6 ± 0.8', '49.7 ± 1.0', '35.1 ± 1.2']],
+    },
+  ],
   readFrom: 'html',
   droppedCitations: 1,
   generatedAt: '2026-12-09T00:00:00Z',
@@ -125,6 +147,18 @@ async function openApp(viewport) {
   await page.route('**/api/push/config', (r) =>
     r.fulfill({ status: 200, contentType: 'application/json', body: '{"applicationServerKey":null}' }),
   );
+
+  // The paper's own images on arxiv.org, drawn locally so the test needs no network.
+  await page.route('https://arxiv.org/html/**', (r) => {
+    const name = new URL(r.request().url()).pathname.split('/').pop();
+    const bars = name === 'accuracy.png'
+      ? '<polyline points="40,40 120,45 200,48 280,50" fill="none" stroke="#2563eb" stroke-width="4"/><polyline points="40,42 120,60 200,110 280,150" fill="none" stroke="#dc2626" stroke-width="4"/>'
+      : '<rect x="40" y="60" width="40" height="40" fill="#2563eb"/><rect x="110" y="60" width="80" height="40" fill="#2563eb"/><rect x="220" y="60" width="40" height="40" fill="#dc2626"/>';
+    return r.fulfill({
+      contentType: 'image/svg+xml',
+      body: `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#fff"/><line x1="30" y1="160" x2="300" y2="160" stroke="#333"/><line x1="30" y1="20" x2="30" y2="160" stroke="#333"/>${bars}</svg>`,
+    });
+  });
 
   const askRequests = [];
   await page.route('**/api/papers/ask', async (r) => {
@@ -283,6 +317,36 @@ async function openApp(viewport) {
   check(await page.locator('a', { hasText: 'Read this section in the paper' }).first().getAttribute('href') === 'https://arxiv.org/html/2512.00001v2#S2', 'each section note links to its section');
 
   if (SCREENSHOTS) await page.screenshot({ path: `${SCREENSHOTS}/paper-full.png`, fullPage: true });
+
+  // Figures: every visual in one gallery, each opening full size.
+  const gallery = page.locator('section[aria-label="Figures and tables"]');
+  check((await gallery.locator('h3').innerText()).includes('(4)'), 'the gallery counts the paper\'s figures, tables and algorithms');
+  check((await gallery.locator('ul[aria-label="Figures"] > li').count()) === 4, 'each has a thumbnail');
+  await gallery.getByRole('button', { name: /^Tables/ }).click();
+  check((await gallery.locator('ul[aria-label="Figures"] > li').count()) === 1, 'filtering by kind shows only that kind');
+  await gallery.getByRole('button', { name: /^All/ }).click();
+  await gallery.locator('img').first().evaluate((image) => image.complete || new Promise((resolve) => image.addEventListener('load', resolve)));
+  if (SCREENSHOTS) {
+    // The player is pinned to the bottom of the window; the gallery is shown above it.
+    await gallery.evaluate((element) => element.scrollIntoView({ block: 'start' }));
+    await page.screenshot({ path: `${SCREENSHOTS}/paper-figures.png` });
+  }
+  await gallery.getByRole('button', { name: /^Open Figure 1/ }).click();
+  const viewer = page.getByRole('dialog', { name: 'Figure 1' });
+  await viewer.waitFor();
+  check(await viewer.locator('img').isVisible(), 'a figure opens full size');
+  check((await viewer.getByRole('link', { name: 'Open in the paper' }).getAttribute('href')) === 'https://arxiv.org/html/2512.00001v2#S1.F1', 'with a link to it in the paper');
+  check((await viewer.innerText()).includes('massed retrieval falls off'), 'and its whole caption');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  const tableViewer = page.getByRole('dialog', { name: 'Table 1' });
+  await tableViewer.waitFor();
+  check((await tableViewer.locator('td').filter({ hasText: '84.9 ± 0.3' }).count()) === 1, 'the arrow keys walk through them, and a table shows its cells');
+  if (SCREENSHOTS) await page.screenshot({ path: `${SCREENSHOTS}/paper-figure-viewer.png` });
+  await page.keyboard.press('Escape');
+  await tableViewer.waitFor({ state: 'detached' });
+  check(true, 'Escape closes the viewer');
 
   // Ask about the paper: one-tap actions, typed questions, citations, diagrams, listening.
   const chat = page.locator('section[aria-label="Ask about this paper"]');
