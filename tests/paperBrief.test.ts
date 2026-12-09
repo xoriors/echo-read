@@ -267,6 +267,27 @@ check(
   check(brief.paper.version === 1 && brief.paper.title === 'Spaced Retrieval for Language Models', 'a pinned older version keeps its own title, not the latest version’s');
 }
 {
+  const latest = { ...record!, title: 'Renamed In v3', abstract: 'Newer abstract.', latestVersion: 3 };
+  const brief = await new BriefPaperUseCase(
+    new FakeSource({ record: latest, pdf: 'JVBERi0x' }),
+    new ScriptedAnalyzer(JSON.stringify(reply)),
+    silent,
+  ).execute({ input: 'arxiv.org/abs/2512.24601v1' });
+  check(
+    brief.readFrom === 'pdf' && brief.paper.title === 'arXiv:2512.24601v1' && brief.paper.abstract === '' && brief.paper.authors.length === 0,
+    'a pinned older version read from the PDF never borrows the latest version’s title, authors or abstract',
+  );
+}
+{
+  const unknown = { ...record!, latestVersion: null };
+  const brief = await new BriefPaperUseCase(
+    new FakeSource({ record: unknown, pdf: 'JVBERi0x' }),
+    new ScriptedAnalyzer(JSON.stringify(reply)),
+    silent,
+  ).execute({ input: 'arxiv.org/abs/2512.24601v2' });
+  check(brief.paper.title === 'arXiv:2512.24601v2', 'a pinned version is not matched to a record whose latest version is unknown');
+}
+{
   const { readCapped } = await import('../src/server/adapters/outbound/arxiv/arxivPaperSource');
   let pulled = 0;
   const endless = new ReadableStream<Uint8Array>({
