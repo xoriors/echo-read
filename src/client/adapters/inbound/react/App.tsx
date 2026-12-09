@@ -98,6 +98,8 @@ export default function App(): React.JSX.Element {
   const [preferences, setPreferences] = useState<ReadingPreferences>(DEFAULT_PREFERENCES);
   /** Which layer of an open paper the player holds. */
   const [loadedLayer, setLoadedLayer] = useState<BriefLayer | null>(null);
+  /** Set once the reader starts listening to a paper, cleared by Stop or a new document. */
+  const [readingAlong, setReadingAlong] = useState(false);
 
   const textRef = useRef<HTMLParagraphElement>(null);
 
@@ -112,7 +114,10 @@ export default function App(): React.JSX.Element {
 
   const togglePlay = useCallback(() => {
     if (narration.state === PlaybackState.Playing) player.pause();
-    else void player.resume();
+    else {
+      setReadingAlong(true);
+      void player.resume();
+    }
   }, [narration.state, player]);
 
   // Space is the usual play/pause key for a player, but it also types a space
@@ -159,6 +164,7 @@ export default function App(): React.JSX.Element {
     setError(null);
     setOpenDocument(null);
     setLoadedLayer(null);
+    setReadingAlong(false);
     player.reset();
     setIsFetching(true);
 
@@ -200,6 +206,7 @@ export default function App(): React.JSX.Element {
       if (paper) {
         setStatus('');
         setLoadedLayer('briefing');
+        setReadingAlong(false);
         await player.load(loaded.text, { autoplay: false });
         return;
       }
@@ -256,6 +263,7 @@ export default function App(): React.JSX.Element {
         paper: brief,
       });
       setLoadedLayer('briefing');
+      setReadingAlong(false);
       await player.load(text, { autoplay: false });
       document.querySelector('article[aria-label="Paper brief"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     },
@@ -296,6 +304,7 @@ export default function App(): React.JSX.Element {
         // announced must not stay on screen.
         setStatus('');
         setLoadedLayer('briefing');
+        setReadingAlong(false);
         await player.load(entry.text, { autoplay: false });
         return;
       }
@@ -325,6 +334,7 @@ export default function App(): React.JSX.Element {
       if (!openDocument?.paper) return;
       setError(null);
       setLoadedLayer(layer);
+      setReadingAlong(true);
       setStatus('Generating audio...');
       await player.load(briefingScript(openDocument.paper, layer));
     },
@@ -455,6 +465,19 @@ export default function App(): React.JSX.Element {
           <PaperPanel
             brief={openDocument.paper}
             loadedLayer={narration.isLoaded ? loadedLayer : null}
+            preparing={narration.state === PlaybackState.Buffering}
+            readAlong={
+              narration.isLoaded && loadedLayer && readingAlong
+                ? {
+                    text: briefingScript(openDocument.paper, loadedLayer),
+                    progress: narration.documentProgress,
+                    highlight: preferences.highlight && narration.durationSeconds > 0,
+                    tapToSeek: preferences.tapToSeek,
+                    textRef,
+                    onSeekToCharacter: (index) => player.playFromCharacter(index),
+                  }
+                : null
+            }
             fontSize={preferences.fontSize}
             linkCopied={linkCopied}
             onListen={(layer) => void handleListen(layer)}
@@ -495,7 +518,10 @@ export default function App(): React.JSX.Element {
             sleepSecondsRemaining={sleepSecondsRemaining}
             enabled={canControlPlayback}
             onTogglePlay={togglePlay}
-            onStop={() => player.stop()}
+            onStop={() => {
+              setReadingAlong(false);
+              player.stop();
+            }}
             onRewind={() => player.rewind()}
             onNext={() => player.skipToNextChunk()}
             onSeek={(seconds) => player.seekTo(seconds)}

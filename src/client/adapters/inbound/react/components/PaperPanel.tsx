@@ -1,8 +1,9 @@
-import React, { type ReactNode } from 'react';
+import React, { type ReactNode, type RefObject } from 'react';
 
 import {
   TAKEAWAY_GROUPS,
   TAKEAWAY_GROUP_LABEL,
+  BRIEF_LAYER_LABEL,
   authorLine,
   sectionById,
   sectionLabel,
@@ -11,12 +12,34 @@ import {
   type PaperBrief,
 } from '../../../../../shared/domain/paperBrief';
 import { ToolbarButton } from './controls';
-import { BookmarkIcon, DownloadIcon, LinkIcon, PlayIcon } from './icons';
+import { HighlightedText } from './HighlightedText';
+import { BookmarkIcon, DownloadIcon, LinkIcon, LoaderIcon, PlayIcon } from './icons';
+
+/**
+ * What the player is reading, shown word by word while it reads.
+ *
+ * The layers on the page are rich (citations, groups, folds), while the
+ * narration is one plain script. Mapping speech progress onto the rich view
+ * would be fragile, so the script itself is shown, and highlighting, tap to
+ * play and auto-scroll work on it exactly as on any other document.
+ */
+export interface ReadAlong {
+  text: string;
+  progress: number;
+  highlight: boolean;
+  tapToSeek: boolean;
+  textRef: RefObject<HTMLParagraphElement | null>;
+  onSeekToCharacter: (characterIndex: number) => void;
+}
 
 interface PaperPanelProps {
   brief: PaperBrief;
   /** The layer the player holds now, so its button reads as current. */
   loadedLayer: BriefLayer | null;
+  /** True while the loaded layer's speech is being made, before it plays. */
+  preparing: boolean;
+  /** Set while a layer is being listened to. */
+  readAlong: ReadAlong | null;
   fontSize: number;
   linkCopied: boolean;
   onListen: (layer: BriefLayer) => void;
@@ -35,6 +58,8 @@ interface PaperPanelProps {
 export function PaperPanel({
   brief,
   loadedLayer,
+  preparing,
+  readAlong,
   fontSize,
   linkCopied,
   onListen,
@@ -66,7 +91,7 @@ export function PaperPanel({
           {paper.codeUrl && <ExternalLink href={paper.codeUrl}>Code</ExternalLink>}
         </nav>
         <div className="flex flex-wrap gap-2 pt-1">
-          <ListenButton layer="briefing" loadedLayer={loadedLayer} onListen={onListen} primary>
+          <ListenButton layer="briefing" loadedLayer={loadedLayer} preparing={preparing} onListen={onListen} primary>
             Listen to briefing
           </ListenButton>
           <ToolbarButton onClick={onCopyLink} title="Copy the arXiv link" active={linkCopied}>
@@ -84,20 +109,40 @@ export function PaperPanel({
         </div>
       </header>
 
-      <Layer title="TL;DR" layer="tldr" loadedLayer={loadedLayer} onListen={onListen}>
+      {readAlong && loadedLayer && (
+        <section aria-label="Now reading" className="rounded-xl border border-blue-500/40 bg-raised/40 p-4 sm:p-5">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+            <h3 className="text-sm font-bold uppercase tracking-wider text-blue-300">
+              Now reading: {BRIEF_LAYER_LABEL[loadedLayer]}
+            </h3>
+            {readAlong.tapToSeek && <p className="text-sm text-subtle">Tap any word to play from there.</p>}
+          </div>
+          <HighlightedText
+            ref={readAlong.textRef}
+            text={readAlong.text}
+            progress={readAlong.progress}
+            highlight={readAlong.highlight}
+            fontSize={Math.max(15, Math.round(fontSize * 0.9))}
+            tapToSeek={readAlong.tapToSeek}
+            onSeekToCharacter={readAlong.onSeekToCharacter}
+          />
+        </section>
+      )}
+
+      <Layer title="TL;DR" layer="tldr" loadedLayer={loadedLayer} preparing={preparing} onListen={onListen}>
         <p className="text-fg font-medium leading-relaxed bg-raised/50 border-l-4 border-blue-500 rounded-r-lg p-4" style={bodyStyle}>
           {brief.tldr}
         </p>
       </Layer>
 
-      <Layer title="Summary" layer="summary" loadedLayer={loadedLayer} onListen={onListen}>
+      <Layer title="Summary" layer="summary" loadedLayer={loadedLayer} preparing={preparing} onListen={onListen}>
         <p className="text-secondary leading-relaxed" style={bodyStyle}>
           {brief.summary}
         </p>
       </Layer>
 
       {TAKEAWAY_GROUPS.some((group) => brief[group].length > 0) && (
-        <Layer title="Takeaways" layer="takeaways" loadedLayer={loadedLayer} onListen={onListen}>
+        <Layer title="Takeaways" layer="takeaways" loadedLayer={loadedLayer} preparing={preparing} onListen={onListen}>
           <div className="space-y-5">
             {TAKEAWAY_GROUPS.filter((group) => brief[group].length > 0).map((group) => (
               <div key={group}>
@@ -116,7 +161,7 @@ export function PaperPanel({
       )}
 
       {brief.sectionNotes.length > 0 && (
-        <Layer title="Section by section" layer="sections" loadedLayer={loadedLayer} onListen={onListen}>
+        <Layer title="Section by section" layer="sections" loadedLayer={loadedLayer} preparing={preparing} onListen={onListen}>
           <div className="space-y-2">
             {brief.sectionNotes.map((note, index) => {
               const section = note.sectionId ? sectionById(brief, note.sectionId) : undefined;
@@ -202,12 +247,14 @@ function Layer({
   title,
   layer,
   loadedLayer,
+  preparing,
   onListen,
   children,
 }: {
   title: string;
   layer: BriefLayer;
   loadedLayer: BriefLayer | null;
+  preparing: boolean;
   onListen: (layer: BriefLayer) => void;
   children: ReactNode;
 }): React.JSX.Element {
@@ -215,7 +262,7 @@ function Layer({
     <section aria-label={title}>
       <div className="flex items-center justify-between gap-3 mb-3">
         <h3 className="text-2xl font-bold text-fg">{title}</h3>
-        <ListenButton layer={layer} loadedLayer={loadedLayer} onListen={onListen}>
+        <ListenButton layer={layer} loadedLayer={loadedLayer} preparing={preparing} onListen={onListen}>
           Listen
         </ListenButton>
       </div>
@@ -227,23 +274,27 @@ function Layer({
 function ListenButton({
   layer,
   loadedLayer,
+  preparing,
   onListen,
   primary = false,
   children,
 }: {
   layer: BriefLayer;
   loadedLayer: BriefLayer | null;
+  preparing: boolean;
   onListen: (layer: BriefLayer) => void;
   primary?: boolean;
   children: ReactNode;
 }): React.JSX.Element {
   const current = loadedLayer === layer;
+  const busy = current && preparing;
   return (
     <button
       type="button"
       onClick={() => onListen(layer)}
       aria-pressed={current}
-      title={current ? 'Playing in the player below' : 'Read this aloud'}
+      aria-busy={busy}
+      title={busy ? 'Generating audio…' : current ? 'Playing in the player below' : 'Read this aloud'}
       className={`flex items-center gap-2 px-3 py-2 rounded-md text-sm font-semibold border transition-colors shrink-0 ${
         primary || current
           ? 'bg-blue-600 hover:bg-blue-700 border-blue-500 text-white'
@@ -251,9 +302,9 @@ function ListenButton({
       }`}
     >
       <span className="w-4 h-4 inline-flex [&>svg]:w-4 [&>svg]:h-4">
-        <PlayIcon />
+        {busy ? <LoaderIcon /> : <PlayIcon />}
       </span>
-      <span>{children}</span>
+      <span>{busy ? 'Generating audio…' : children}</span>
     </button>
   );
 }
