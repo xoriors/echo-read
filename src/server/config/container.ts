@@ -11,13 +11,19 @@ import type { ReadingListRepository } from '../application/ports/readingListRepo
 import { DiscoverPapersUseCase } from '../application/usecases/discoverPapers';
 import { GeminiClientProvider } from '../adapters/outbound/gemini/geminiClient';
 import { GeminiContentAnalyzer } from '../adapters/outbound/gemini/geminiContentAnalyzer';
-import { textModelsFor, type TextTask } from '../adapters/outbound/gemini/geminiModels';
+import {
+  DEFAULT_DEEP_MODELS,
+  DEFAULT_THINKING_BY_TASK,
+  textModelsFor,
+  type TextTask,
+} from '../adapters/outbound/gemini/geminiModels';
 import { DEFAULT_TTS_MODELS, GeminiSpeechSynthesizer } from '../adapters/outbound/gemini/geminiSpeechSynthesizer';
 import { ConsoleLogger } from '../adapters/outbound/logging/consoleLogger';
 import { migrate } from '../adapters/outbound/sqlite/migrations';
 import { SqliteDatabaseProvider } from '../adapters/outbound/sqlite/sqliteDatabase';
 import { SqliteStudyRepository } from '../adapters/outbound/sqlite/sqliteStudyRepository';
 import type { Logger } from '../application/ports/logger';
+import { AskPaperUseCase } from '../application/usecases/askPaper';
 import { BriefPaperUseCase } from '../application/usecases/briefPaper';
 import { AnalyzeVideoUseCase } from '../application/usecases/analyzeVideo';
 import { ReadArticleUseCase } from '../application/usecases/readArticle';
@@ -42,6 +48,7 @@ export interface ServerContainer {
     summarizeText: SummarizeTextUseCase;
     readPdf: ReadPdfUseCase;
     briefPaper: BriefPaperUseCase;
+    askPaper: AskPaperUseCase;
     discoverPapers: DiscoverPapersUseCase;
     speakText: SpeakTextUseCase;
     buildStudyPack: BuildStudyPackUseCase;
@@ -88,11 +95,19 @@ export function createServerContainer(config: ServerConfig): ServerContainer {
       geminiClients,
       logger,
       textModelsFor(task, { byTask: config.geminiTaskModels, shared: config.geminiTextModels }),
+      DEFAULT_THINKING_BY_TASK[task],
     );
   const readingAnalyzer = analyzerFor('reading');
   const briefAnalyzer = analyzerFor('brief');
   const rankingAnalyzer = analyzerFor('ranking');
   const studyAnalyzer = analyzerFor('study');
+  const chatAnalyzer = analyzerFor('chat');
+  const deepChatAnalyzer = new GeminiContentAnalyzer(
+    geminiClients,
+    logger,
+    config.geminiDeepModels.length > 0 ? config.geminiDeepModels : DEFAULT_DEEP_MODELS,
+    'high',
+  );
   const synthesizer = new GeminiSpeechSynthesizer(
     geminiClients,
     logger,
@@ -112,7 +127,9 @@ export function createServerContainer(config: ServerConfig): ServerContainer {
   const studyRepository = new SqliteStudyRepository(database);
   const pushSender = new VapidPushSender(config.vapidPrivateKey, config.vapidSubject, logger);
 
-  const briefPaper = new BriefPaperUseCase(new ArxivPaperSource(logger), briefAnalyzer, logger);
+  const paperSource = new ArxivPaperSource(logger);
+  const briefPaper = new BriefPaperUseCase(paperSource, briefAnalyzer, logger);
+  const askPaper = new AskPaperUseCase(paperSource, chatAnalyzer, logger, deepChatAnalyzer);
   const readingList = new SqliteReadingListRepository(database);
   const briefQueue = new PaperBriefQueue(readingList, briefPaper, pushSender, logger);
 
@@ -125,6 +142,7 @@ export function createServerContainer(config: ServerConfig): ServerContainer {
       summarizeText: new SummarizeTextUseCase(readingAnalyzer),
       readPdf: new ReadPdfUseCase(readingAnalyzer),
       briefPaper,
+      askPaper,
       discoverPapers: new DiscoverPapersUseCase([new HuggingFaceDailyFeed(), new ArxivListingFeed()], rankingAnalyzer, logger),
       speakText: new SpeakTextUseCase(synthesizer),
       buildStudyPack: new BuildStudyPackUseCase(studyAnalyzer, logger),

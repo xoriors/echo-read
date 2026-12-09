@@ -4,7 +4,8 @@ import type { SourceKind } from '../../../../shared/domain/contentSource';
 import { messageOf } from '../../../../shared/domain/errors';
 import type { GroundingSource } from '../../../../shared/domain/groundingSource';
 import type { ReadMode } from '../../../../shared/domain/readMode';
-import { briefToMarkdown, briefingScript, type BriefLayer, type PaperBrief } from '../../../../shared/domain/paperBrief';
+import { BRIEF_LAYER_LABEL, briefToMarkdown, briefingScript, type BriefLayer, type PaperBrief } from '../../../../shared/domain/paperBrief';
+import { chatAnswerScript, type PaperChatTurn } from '../../../../shared/domain/paperChat';
 import type { LoadContentCommand } from '../../../application/usecases/loadContent';
 import type { LibraryEntry } from '../../../domain/library';
 import type {
@@ -100,6 +101,8 @@ export default function App(): React.JSX.Element {
   const [loadedLayer, setLoadedLayer] = useState<BriefLayer | null>(null);
   /** Set once the reader starts listening to a paper, cleared by Stop or a new document. */
   const [readingAlong, setReadingAlong] = useState(false);
+  /** A chat answer the player holds instead of a brief layer. */
+  const [listenedAnswer, setListenedAnswer] = useState<PaperChatTurn | null>(null);
 
   const textRef = useRef<HTMLParagraphElement>(null);
 
@@ -164,6 +167,7 @@ export default function App(): React.JSX.Element {
     setError(null);
     setOpenDocument(null);
     setLoadedLayer(null);
+    setListenedAnswer(null);
     setReadingAlong(false);
     player.reset();
     setIsFetching(true);
@@ -206,6 +210,7 @@ export default function App(): React.JSX.Element {
       if (paper) {
         setStatus('');
         setLoadedLayer('briefing');
+        setListenedAnswer(null);
         setReadingAlong(false);
         await player.load(loaded.text, { autoplay: false });
         return;
@@ -263,6 +268,7 @@ export default function App(): React.JSX.Element {
         paper: brief,
       });
       setLoadedLayer('briefing');
+      setListenedAnswer(null);
       setReadingAlong(false);
       await player.load(text, { autoplay: false });
       document.querySelector('article[aria-label="Paper brief"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -304,6 +310,7 @@ export default function App(): React.JSX.Element {
         // announced must not stay on screen.
         setStatus('');
         setLoadedLayer('briefing');
+        setListenedAnswer(null);
         setReadingAlong(false);
         await player.load(entry.text, { autoplay: false });
         return;
@@ -334,9 +341,23 @@ export default function App(): React.JSX.Element {
       if (!openDocument?.paper) return;
       setError(null);
       setLoadedLayer(layer);
+      setListenedAnswer(null);
       setReadingAlong(true);
       setStatus('Generating audio...');
       await player.load(briefingScript(openDocument.paper, layer));
+    },
+    [openDocument, player, setStatus],
+  );
+
+  const handleListenAnswer = useCallback(
+    async (turn: PaperChatTurn) => {
+      if (!openDocument?.paper) return;
+      setError(null);
+      setLoadedLayer(null);
+      setListenedAnswer(turn);
+      setReadingAlong(true);
+      setStatus('Generating audio...');
+      await player.load(chatAnswerScript(turn));
     },
     [openDocument, player, setStatus],
   );
@@ -466,10 +487,14 @@ export default function App(): React.JSX.Element {
             brief={openDocument.paper}
             loadedLayer={narration.isLoaded ? loadedLayer : null}
             preparing={narration.state === PlaybackState.Buffering}
+            listeningTo={narration.isLoaded && listenedAnswer ? listenedAnswer.at : null}
+            onListenAnswer={(turn) => void handleListenAnswer(turn)}
             readAlong={
-              narration.isLoaded && loadedLayer && readingAlong
+              narration.isLoaded && readingAlong && (loadedLayer || listenedAnswer)
                 ? {
-                    text: briefingScript(openDocument.paper, loadedLayer),
+                    label: listenedAnswer ? 'Answer' : BRIEF_LAYER_LABEL[loadedLayer!],
+                    placement: listenedAnswer ? 'chat' : 'top',
+                    text: listenedAnswer ? chatAnswerScript(listenedAnswer) : briefingScript(openDocument.paper, loadedLayer!),
                     progress: narration.documentProgress,
                     highlight: preferences.highlight && narration.durationSeconds > 0,
                     tapToSeek: preferences.tapToSeek,

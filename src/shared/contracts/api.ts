@@ -7,6 +7,7 @@ import type { DiscoveryRequest, DiscoveryResult, ReadingListItem } from '../doma
 import type { ReadMode, SummaryMode } from '../domain/readMode';
 import type { ExplanationFeedback } from '../domain/explanationFeedback';
 import type { Flashcard, QuizItem } from '../domain/studyPack';
+import type { PaperChatAction, PaperChatTurn } from '../domain/paperChat';
 
 /**
  * The wire contract between the browser hexagon and the server hexagon.
@@ -26,6 +27,7 @@ export const API_ROUTES = {
   readingListAdd: '/api/papers/reading-list/add',
   readingListRemove: '/api/papers/reading-list/remove',
   readingListBrief: '/api/papers/reading-list/brief',
+  askPaper: '/api/papers/ask',
   extractPdf: '/api/extract-pdf',
   generateSpeech: '/api/generate-speech',
   studyPack: '/api/study-pack',
@@ -55,6 +57,21 @@ export interface BriefPaperRequest {
 
 /** The brief itself; see `shared/domain/paperBrief`. */
 export type BriefPaperResponse = PaperBrief;
+
+export interface AskPaperRequest {
+  /** The paper as the brief read it: an id with its version, e.g. `2512.24601v3`. */
+  paper: string;
+  question: string;
+  action?: PaperChatAction;
+  /** Earlier turns, oldest first; the server keeps the newest few. */
+  history: Array<Pick<PaperChatTurn, 'role' | 'text'>>;
+  /** "Think harder": a stronger model chain at high reasoning effort. */
+  deep?: boolean;
+}
+
+export interface AskPaperResponse {
+  answer: PaperChatTurn;
+}
 
 export type DiscoverPapersRequest = DiscoveryRequest;
 export type DiscoverPapersResponse = DiscoveryResult;

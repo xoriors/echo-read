@@ -31,7 +31,8 @@ const check = (ok: boolean, label: string): void => {
 const silent: Logger = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} };
 
 // --- Model chains ---------------------------------------------------------------
-check(DEFAULT_TEXT_MODELS_BY_TASK.brief[0] === 'gemini-3.8-flash', 'briefs lead with the newest stable Flash');
+check(DEFAULT_TEXT_MODELS_BY_TASK.brief[0] === 'gemini-4-hydrogen' && DEFAULT_TEXT_MODELS_BY_TASK.chat[0] === 'gemini-4-hydrogen', 'briefs and chat lead with Gemini 4 Hydrogen');
+check(DEFAULT_TEXT_MODELS_BY_TASK.reading[0] === 'gemini-3.8-flash', 'high-volume reading leads with 3.8 Flash');
 check(DEFAULT_TEXT_MODELS_BY_TASK.ranking[0] === 'gemini-3.5-flash-lite', 'ranking leads with the fast lite model');
 check(
   TEXT_TASKS.every((task) => DEFAULT_TEXT_MODELS_BY_TASK[task].at(-1) === 'gemini-2.5-flash'),

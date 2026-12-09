@@ -49,6 +49,17 @@ async function waitForServer(url, timeoutMs = 30_000) {
   return false;
 }
 
+async function warmDependencies(base) {
+  const deadline = Date.now() + 240_000;
+  await fetch(`${base}/src/client/main.tsx`).catch(() => {});
+  while (Date.now() < deadline) {
+    const response = await fetch(`${base}/node_modules/.vite/deps/@excalidraw_excalidraw.js`).catch(() => null);
+    if (response?.ok) return;
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+  }
+  console.warn('Dependency pre-bundling did not finish in time; browser suites may be slow.');
+}
+
 const suites = readdirSync(HERE)
   .filter((name) => name.endsWith('.test.ts') || name.endsWith('.browser.mjs'))
   // Costs a real model call; opt in with `npm run test:live`.
@@ -69,6 +80,11 @@ if (needsBrowser) {
     vite.kill();
     process.exit(1);
   }
+
+  // Vite pre-bundles dependencies on first request, and Excalidraw with its
+  // Mermaid parser takes a while. Waiting for that here keeps a cold cache
+  // from timing out whichever suite happens to load the page first.
+  await warmDependencies(BASE);
 }
 
 const failed = [];

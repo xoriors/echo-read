@@ -3,16 +3,18 @@ import React, { type ReactNode, type RefObject } from 'react';
 import {
   TAKEAWAY_GROUPS,
   TAKEAWAY_GROUP_LABEL,
-  BRIEF_LAYER_LABEL,
   authorLine,
   sectionById,
   sectionLabel,
   type BriefLayer,
   type BriefPoint,
   type PaperBrief,
+  type PaperSection,
 } from '../../../../../shared/domain/paperBrief';
+import type { PaperChatTurn } from '../../../../../shared/domain/paperChat';
 import { ToolbarButton } from './controls';
 import { HighlightedText } from './HighlightedText';
+import { PaperChat } from './papers/PaperChat';
 import { BookmarkIcon, DownloadIcon, LinkIcon, LoaderIcon, PlayIcon } from './icons';
 
 /**
@@ -24,6 +26,10 @@ import { BookmarkIcon, DownloadIcon, LinkIcon, LoaderIcon, PlayIcon } from './ic
  * play and auto-scroll work on it exactly as on any other document.
  */
 export interface ReadAlong {
+  /** What is being read, e.g. `TL;DR` or `Answer`. */
+  label: string;
+  /** Shown above the brief for a layer, above the chat for an answer. */
+  placement: 'top' | 'chat';
   text: string;
   progress: number;
   highlight: boolean;
@@ -40,6 +46,9 @@ interface PaperPanelProps {
   preparing: boolean;
   /** Set while a layer is being listened to. */
   readAlong: ReadAlong | null;
+  /** The chat answer the player holds (by its time), if any. */
+  listeningTo: string | null;
+  onListenAnswer: (turn: PaperChatTurn) => void;
   fontSize: number;
   linkCopied: boolean;
   onListen: (layer: BriefLayer) => void;
@@ -60,6 +69,8 @@ export function PaperPanel({
   loadedLayer,
   preparing,
   readAlong,
+  listeningTo,
+  onListenAnswer,
   fontSize,
   linkCopied,
   onListen,
@@ -109,25 +120,7 @@ export function PaperPanel({
         </div>
       </header>
 
-      {readAlong && loadedLayer && (
-        <section aria-label="Now reading" className="rounded-xl border border-blue-500/40 bg-raised/40 p-4 sm:p-5">
-          <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
-            <h3 className="text-sm font-bold uppercase tracking-wider text-blue-300">
-              Now reading: {BRIEF_LAYER_LABEL[loadedLayer]}
-            </h3>
-            {readAlong.tapToSeek && <p className="text-sm text-subtle">Tap any word to play from there.</p>}
-          </div>
-          <HighlightedText
-            ref={readAlong.textRef}
-            text={readAlong.text}
-            progress={readAlong.progress}
-            highlight={readAlong.highlight}
-            fontSize={Math.max(15, Math.round(fontSize * 0.9))}
-            tapToSeek={readAlong.tapToSeek}
-            onSeekToCharacter={readAlong.onSeekToCharacter}
-          />
-        </section>
-      )}
+      {readAlong?.placement === 'top' && <ReadAlongPanel readAlong={readAlong} fontSize={fontSize} />}
 
       <Layer title="TL;DR" layer="tldr" loadedLayer={loadedLayer} preparing={preparing} onListen={onListen}>
         <p className="text-fg font-medium leading-relaxed bg-raised/50 border-l-4 border-blue-500 rounded-r-lg p-4" style={bodyStyle}>
@@ -227,6 +220,10 @@ export function PaperPanel({
         </details>
       )}
 
+      {readAlong?.placement === 'chat' && <ReadAlongPanel readAlong={readAlong} fontSize={fontSize} />}
+
+      <PaperChat brief={brief} listeningTo={listeningTo} preparing={preparing} onListen={onListenAnswer} />
+
       <footer className="text-sm text-subtle space-y-1 border-t border-line pt-4">
         <p>AI-generated brief. Check anything you rely on against the paper.</p>
         {brief.readFrom === 'pdf' && (
@@ -240,6 +237,26 @@ export function PaperPanel({
         )}
       </footer>
     </article>
+  );
+}
+
+function ReadAlongPanel({ readAlong, fontSize }: { readAlong: ReadAlong; fontSize: number }): React.JSX.Element {
+  return (
+    <section aria-label="Now reading" className="rounded-xl border border-blue-500/40 bg-raised/40 p-4 sm:p-5">
+      <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+        <h3 className="text-sm font-bold uppercase tracking-wider text-blue-300">Now reading: {readAlong.label}</h3>
+        {readAlong.tapToSeek && <p className="text-sm text-subtle">Tap any word to play from there.</p>}
+      </div>
+      <HighlightedText
+        ref={readAlong.textRef}
+        text={readAlong.text}
+        progress={readAlong.progress}
+        highlight={readAlong.highlight}
+        fontSize={Math.max(15, Math.round(fontSize * 0.9))}
+        tapToSeek={readAlong.tapToSeek}
+        onSeekToCharacter={readAlong.onSeekToCharacter}
+      />
+    </section>
   );
 }
 
@@ -319,14 +336,19 @@ function Citations({ brief, point }: { brief: PaperBrief; point: BriefPoint }): 
     <span className="whitespace-nowrap">
       {sections.map((section) => (
         <CitationLink key={section.id} href={section.url} title={sectionLabel(section)}>
-          {section.number ? (/^appendix/i.test(section.number) ? section.number : `§${section.number}`) : section.title}
+          {citationText(section)}
         </CitationLink>
       ))}
     </span>
   );
 }
 
-function CitationLink({ href, title, children }: { href: string; title?: string; children: ReactNode }): React.JSX.Element {
+/** `§3.2`, `Appendix B`, or the title when the heading has no number. */
+export function citationText(section: PaperSection): string {
+  return section.number ? (/^appendix/i.test(section.number) ? section.number : `§${section.number}`) : section.title;
+}
+
+export function CitationLink({ href, title, children }: { href: string; title?: string; children: ReactNode }): React.JSX.Element {
   return (
     <a
       href={href}

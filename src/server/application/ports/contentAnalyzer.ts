@@ -21,7 +21,16 @@ export interface AnalysisRequest {
    * nowhere to be caught.
    */
   responseSchema?: object;
+  /**
+   * How hard the model should think before answering, overriding the level
+   * configured for the job. Ignored by models that cannot honour it.
+   */
+  thinking?: ThinkingEffort;
 }
+
+/** Reasoning effort, cheapest first. */
+export const THINKING_EFFORTS = ['minimal', 'low', 'medium', 'high'] as const;
+export type ThinkingEffort = (typeof THINKING_EFFORTS)[number];
 
 export interface AnalysisResult {
   text: string;

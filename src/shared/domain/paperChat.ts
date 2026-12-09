@@ -1,0 +1,98 @@
+/**
+ * Asking questions of an open paper.
+ *
+ * Answers are grounded in the paper's text and cite it inline as `[S3.SS2]`,
+ * the same section ids the brief uses, so a citation renders as a link to the
+ * paper. An answer can also carry a diagram, written as a Mermaid flowchart
+ * and drawn on the page as an editable sketch.
+ */
+
+export const PAPER_CHAT_ACTIONS = ['diagram', 'simple', 'numbers', 'weaknesses', 'implement'] as const;
+export type PaperChatAction = (typeof PAPER_CHAT_ACTIONS)[number];
+
+/** What each one-tap action is called on its button, and the question it asks. */
+export const PAPER_CHAT_ACTION_INFO: Record<PaperChatAction, { label: string; question: string }> = {
+  diagram: { label: 'Draw the method', question: 'Draw a diagram of how the method works, step by step.' },
+  simple: { label: 'Explain it simply', question: 'Explain this paper simply, as if I am new to the field.' },
+  numbers: { label: 'Key numbers', question: 'What are the key numbers and results, against which baselines?' },
+  weaknesses: { label: 'Weaknesses', question: 'What are the weaknesses of this paper, and what is missing from it?' },
+  implement: { label: 'How would I implement it?', question: 'How would I implement the core idea? Give me the steps and a short code sketch.' },
+};
+
+export function isPaperChatAction(value: unknown): value is PaperChatAction {
+  return typeof value === 'string' && (PAPER_CHAT_ACTIONS as readonly string[]).includes(value);
+}
+
+export interface PaperDiagram {
+  title: string;
+  /** A Mermaid flowchart, e.g. `flowchart LR\n  A[Input] --> B[Model]`. */
+  mermaid: string;
+}
+
+export interface PaperChatTurn {
+  role: 'user' | 'assistant';
+  /** For an answer: plain paragraphs, `- ` bullets, fenced code, inline `[S3.SS2]` citations. */
+  text: string;
+  /** Set on a question asked through a one-tap action. */
+  action?: PaperChatAction;
+  diagram?: PaperDiagram | null;
+  /** Asked or answered with "Think harder": a stronger model at high effort. */
+  deep?: boolean;
+  /** Questions worth asking next, offered as one-tap chips. */
+  followUps?: string[];
+  /** ISO time the turn was added. */
+  at: string;
+}
+
+/** Longest question accepted; a question is not a document. */
+export const MAX_QUESTION_CHARACTERS = 2_000;
+
+/** How many earlier turns are sent with a question, newest kept. */
+export const MAX_CHAT_HISTORY_TURNS = 12;
+
+/** Inline citation marker: `[S3]`, `[S3.SS2]`, `[A1]`, `[S3.SS2.SSS1]`; several may share brackets, comma-separated. */
+export const CITATION_PATTERN = /\[((?:[SA]\d+(?:\.S{1,3}\d+)*)(?:\s*,\s*[SA]\d+(?:\.S{1,3}\d+)*)*)\]/g;
+
+/** Splits an answer into text and citation pieces, so each piece can be rendered or spoken. */
+export function splitCitations(text: string): Array<{ text: string } | { sectionIds: string[] }> {
+  const pieces: Array<{ text: string } | { sectionIds: string[] }> = [];
+  let last = 0;
+  for (const match of text.matchAll(CITATION_PATTERN)) {
+    if (match.index > last) pieces.push({ text: text.slice(last, match.index) });
+    pieces.push({ sectionIds: match[1].split(',').map((id) => id.trim()) });
+    last = match.index + match[0].length;
+  }
+  if (last < text.length) pieces.push({ text: text.slice(last) });
+  return pieces;
+}
+
+/** Keeps only citations to sections that exist; an emptied marker disappears with its leading space. */
+export function keepKnownCitations(text: string, known: ReadonlySet<string>): { text: string; dropped: number } {
+  let dropped = 0;
+  const cleaned = text.replace(/\s?\[((?:[SA]\d+(?:\.S{1,3}\d+)*)(?:\s*,\s*[SA]\d+(?:\.S{1,3}\d+)*)*)\]/g, (marker, ids: string) => {
+    const all = ids.split(',').map((id) => id.trim());
+    const kept = all.filter((id) => known.has(id));
+    dropped += all.length - kept.length;
+    if (kept.length === 0) return '';
+    return `${marker.startsWith(' ') ? ' ' : ''}[${kept.join(', ')}]`;
+  });
+  return { text: cleaned, dropped };
+}
+
+/**
+ * The answer as it should be heard: no citation markers, and code replaced by
+ * a pointer to the screen, since nobody wants a for-loop read aloud.
+ */
+export function chatAnswerScript(turn: PaperChatTurn): string {
+  const withoutCode = turn.text.replace(/```[\s\S]*?(?:```|$)/g, ' A code sketch is shown on screen. ');
+  const spoken = splitCitations(withoutCode)
+    .map((piece) => ('text' in piece ? piece.text : ''))
+    .join('')
+    .replace(/^\s*[-*]\s+/gm, '')
+    .replace(/`([^`]*)`/g, '$1')
+    .replace(/[ \t]+([.,;:!?])/g, '$1')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
+  const diagram = turn.diagram ? ` The diagram on screen, "${turn.diagram.title}", shows this.` : '';
+  return `${spoken}${diagram}`.trim();
+}
