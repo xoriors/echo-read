@@ -117,6 +117,20 @@ reader already has is reused rather than paid for again. Discovery reads every
 `PaperFeed` in parallel and degrades — one feed down, or ranking unavailable,
 still returns a list and says what is missing.
 
+**Answers about a paper are checked the same way.** `AskPaperUseCase` keeps
+the last few papers' text in memory for an hour, so a conversation fetches the
+paper once. The paper's text leads the prompt and the question ends it, so
+questions about one paper share a prefix Gemini can cache. Inline `[S3.SS2]`
+citations are filtered against the outline; a diagram is accepted only as a
+Mermaid flowchart, which the browser turns into Excalidraw shapes in a chunk
+loaded on first use.
+
+**Each Gemini job has its own model chain and thinking level.**
+`geminiModels.ts` names them (briefs and chat lead with Gemini 4 Hydrogen,
+ranking with 3.5 Flash-Lite, narration with 3.8 Flash-Lite TTS), each chain
+ends on an older known-good model, and `GEMINI_<JOB>_MODELS` overrides one.
+A model that rejects a thinking level is asked again without one.
+
 ## Adding things
 
 - **A new content source** — add a case to `LoadContentCommand`, a method on

@@ -26,6 +26,8 @@ export interface ServerConfig {
   geminiTextModels: string[];
   /** Per-job overrides, from `GEMINI_<JOB>_MODELS` (e.g. `GEMINI_BRIEF_MODELS`). */
   geminiTaskModels: Partial<Record<TextTask, string[]>>;
+  /** `GEMINI_DEEP_MODELS`: the chain behind "Think harder" in the paper chat. */
+  geminiDeepModels: string[];
   /** Preference order for speech; empty means "use the built-in list". */
   geminiTtsModels: string[];
 }
@@ -112,5 +114,6 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
       TEXT_TASKS.map((task) => [task, readModelList(env, textModelsVariable(task))]).filter(([, models]) => models.length > 0),
     ),
     geminiTtsModels: readModelList(env, 'GEMINI_TTS_MODELS'),
+    geminiDeepModels: readModelList(env, 'GEMINI_DEEP_MODELS'),
   };
 }

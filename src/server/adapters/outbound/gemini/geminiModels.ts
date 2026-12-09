@@ -1,3 +1,5 @@
+import type { ThinkingEffort } from '../../../application/ports/contentAnalyzer';
+
 /**
  * Which Gemini models serve which job, best first.
  *
@@ -22,18 +24,48 @@ const TEXT_SAFETY_NET = 'gemini-2.5-flash';
 /** Newest stable Flash, then the previous one, then the fast lite tier. */
 const STRONG_CHAIN = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', TEXT_SAFETY_NET];
 
+/**
+ * Gemini 4 Hydrogen first: Google's recommended step up from 3.8 Flash and
+ * the only Gemini 4 model on the free API tier. Used where one careful
+ * answer matters more than volume. Neon and Carbon are paid-only; set
+ * `GEMINI_BRIEF_MODELS` or `GEMINI_CHAT_MODELS` to use them.
+ */
+const DEEP_CHAIN = ['gemini-4-hydrogen', ...STRONG_CHAIN];
+
 export const DEFAULT_TEXT_MODELS_BY_TASK: Readonly<Record<TextTask, readonly string[]>> = {
   /** Articles, PDFs, videos and pasted text, read aloud and explained. */
   reading: STRONG_CHAIN,
   /** Layered paper briefs over the full paper. */
-  brief: STRONG_CHAIN,
+  brief: DEEP_CHAIN,
   /** Scoring dozens of paper abstracts against the reader's interests. */
   ranking: ['gemini-3.5-flash-lite', 'gemini-3.8-flash', TEXT_SAFETY_NET],
   /** Flashcards, quizzes and grading explanations. */
   study: STRONG_CHAIN,
   /** Questions about an open paper. */
-  chat: STRONG_CHAIN,
+  chat: DEEP_CHAIN,
 };
+
+/**
+ * How hard each job thinks by default. Briefs are read once and kept, so
+ * they get the most; ranking is a quick scoring pass. A model that does not
+ * take a level is asked again without one.
+ */
+export const DEFAULT_THINKING_BY_TASK: Readonly<Record<TextTask, ThinkingEffort>> = {
+  reading: 'low',
+  brief: 'high',
+  ranking: 'minimal',
+  study: 'medium',
+  chat: 'medium',
+};
+
+/**
+ * Models for "Think harder" in the paper chat, at high effort: Gemini 4
+ * Argon, Google's most capable model (paid tier only, about $0.25 a
+ * question), then the chat's own chain. A key without billing gets a quota
+ * error from Argon and falls through to Hydrogen. Overridden with
+ * `GEMINI_DEEP_MODELS`, e.g. `gemini-4-carbon,gemini-4-hydrogen`.
+ */
+export const DEFAULT_DEEP_MODELS: readonly string[] = ['gemini-4-argon', ...DEEP_CHAIN];
 
 /**
  * The 3.8 TTS models replace every earlier speech model (their earliest

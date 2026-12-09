@@ -18,7 +18,15 @@ alphaXiv / Hugging Face Papers link, or a bare id like `2512.24601`) and get a
 layered brief — TL;DR, summary, section-by-section notes, then lessons,
 practical takeaways, limitations and open questions. Claims link back to the
 section of the paper that supports them, every layer can be listened to on its
-own, and the brief downloads as Markdown.
+own (with the spoken words highlighted as you go), and the brief downloads as
+Markdown.
+
+Under every brief, **Ask about this paper** is a chat grounded in the paper's
+full text: one-tap questions (key numbers, weaknesses, how to implement it),
+answers that cite sections inline, follow-up suggestions, and **diagrams** drawn
+as editable Excalidraw sketches you can download as PNG or SVG. **Think harder**
+sends a question to a stronger model at high reasoning effort. Conversations are
+kept per paper in the browser.
 
 **Discover** finds new papers on demand: it reads Hugging Face's daily papers
 and the newest arXiv submissions in the categories you pick, merges the
@@ -44,6 +52,7 @@ the environment, so CI and hosting platforms can inject them without a file.
 | `GEMINI_<JOB>_MODELS` | no | Comma-separated model chain for one job: `READING`, `BRIEF`, `RANKING`, `STUDY` or `CHAT`. Defaults are in `src/server/adapters/outbound/gemini/geminiModels.ts` |
 | `GEMINI_TEXT_MODELS` | no | One chain for every text job that has no job-specific override |
 | `GEMINI_TTS_MODELS` | no | Model chain for narration |
+| `GEMINI_DEEP_MODELS` | no | Model chain behind "Think harder" in the paper chat (default `gemini-4-argon`, then the chat chain; Argon needs billing on the key) |
 | `BROWSERLESS_API_KEY` | no | Remote-browser fallback for pages that need JavaScript to render |
 | `PORT` | no | Defaults to `3000` |
 

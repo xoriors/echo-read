@@ -1,8 +1,11 @@
+import { ThinkingLevel } from '@google/genai';
+
 import { dedupeSources, groundingSourceOf, type GroundingSource } from '../../../../shared/domain/groundingSource';
 import type {
   AnalysisRequest,
   AnalysisResult,
   ContentAnalyzer,
+  ThinkingEffort,
 } from '../../../application/ports/contentAnalyzer';
 import type { Logger } from '../../../application/ports/logger';
 import type { GeminiClientProvider } from './geminiClient';
@@ -26,6 +29,8 @@ export class GeminiContentAnalyzer implements ContentAnalyzer {
     private readonly clients: GeminiClientProvider,
     private readonly logger: Logger,
     private readonly models: readonly string[] = DEFAULT_TEXT_MODELS,
+    /** The job's usual reasoning effort; unset leaves each model at its own default. */
+    private readonly thinking?: ThinkingEffort,
   ) {}
 
   async analyze({
@@ -33,6 +38,7 @@ export class GeminiContentAnalyzer implements ContentAnalyzer {
     attachments = [],
     useWebSearch = false,
     responseSchema,
+    thinking = this.thinking,
   }: AnalysisRequest): Promise<AnalysisResult> {
     return callWithModelFallback({
       models: this.models,
@@ -40,25 +46,39 @@ export class GeminiContentAnalyzer implements ContentAnalyzer {
       operationName: 'analyze',
       mapError: (error) => mapGeminiError(error, 'Failed to process content with Gemini.'),
       operation: async (model) => {
-        const response = await this.clients.get().models.generateContent({
-          model,
-          contents: {
-            parts: [
-              ...attachments.map(({ mimeType, data }) => ({ inlineData: { mimeType, data } })),
-              { text: prompt.userPrompt },
-            ],
-          },
-          config: {
-            systemInstruction: prompt.systemInstruction,
-            ...(useWebSearch ? { tools: [{ googleSearch: {} }] } : {}),
-            // Search and structured output are mutually exclusive in the API,
-            // and nothing needs both: grounding is for prose, schemas are for
-            // results that code consumes.
-            ...(responseSchema && !useWebSearch
-              ? { responseMimeType: 'application/json', responseSchema }
-              : {}),
-          },
-        });
+        const request = (withThinking: boolean) =>
+          this.clients.get().models.generateContent({
+            model,
+            contents: {
+              parts: [
+                ...attachments.map(({ mimeType, data }) => ({ inlineData: { mimeType, data } })),
+                { text: prompt.userPrompt },
+              ],
+            },
+            config: {
+              systemInstruction: prompt.systemInstruction,
+              ...(useWebSearch ? { tools: [{ googleSearch: {} }] } : {}),
+              // Search and structured output are mutually exclusive in the API,
+              // and nothing needs both: grounding is for prose, schemas are for
+              // results that code consumes.
+              ...(responseSchema && !useWebSearch
+                ? { responseMimeType: 'application/json', responseSchema }
+                : {}),
+              ...(withThinking && thinking ? { thinkingConfig: { thinkingLevel: THINKING_LEVEL[thinking] } } : {}),
+            },
+          });
+
+        let response;
+        try {
+          response = await request(true);
+        } catch (error) {
+          // Models accept different levels (3.8 Flash has no "minimal"), and a
+          // level a model rejects is a 400 that would fail the whole call.
+          // The answer matters more than the effort setting: ask again without it.
+          if (!thinking || !rejectsThinking(error)) throw error;
+          this.logger.warn('Model rejected the thinking level; retrying without it', { model, thinking });
+          response = await request(false);
+        }
 
         return {
           text: response.text?.trim() ?? '',
@@ -68,6 +88,19 @@ export class GeminiContentAnalyzer implements ContentAnalyzer {
       },
     });
   }
+}
+
+const THINKING_LEVEL: Record<ThinkingEffort, ThinkingLevel> = {
+  minimal: ThinkingLevel.MINIMAL,
+  low: ThinkingLevel.LOW,
+  medium: ThinkingLevel.MEDIUM,
+  high: ThinkingLevel.HIGH,
+};
+
+/** A 400 that names thinking: the model does not take this level (or any). */
+function rejectsThinking(error: unknown): boolean {
+  const mapped = mapGeminiError(error, '');
+  return mapped.status === 400 && /thinking/i.test(mapped.message);
 }
 
 /** Finish reasons that mean the answer is whole. */

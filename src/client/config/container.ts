@@ -8,8 +8,10 @@ import { HttpStudyGateway } from '../adapters/outbound/http/httpStudyGateway';
 import { DEFAULT_VOICE, NARRATION_VOICES } from '../../shared/domain/voice';
 import { BroadcastStatusChannel } from '../adapters/outbound/status/broadcastStatusChannel';
 import { LocalStorageLibraryRepository } from '../adapters/outbound/storage/localStorageLibraryRepository';
+import { LocalStoragePaperChatRepository } from '../adapters/outbound/storage/localStoragePaperChatRepository';
 import { CardSpeaker } from '../application/cardSpeaker';
 import { NarrationPlayer } from '../application/narrationPlayer';
+import type { PaperChatRepository } from '../application/ports/paperChatRepository';
 import type { PaperGateway } from '../application/ports/paperGateway';
 import type { StatusChannel } from '../application/ports/statusChannel';
 import { LoadContentUseCase } from '../application/usecases/loadContent';
@@ -25,6 +27,8 @@ export interface AppContainer {
   library: LibraryService;
   /** Paper discovery and the reading list. */
   papers: PaperGateway;
+  /** Conversations with papers, kept between visits. */
+  paperChats: PaperChatRepository;
   status: StatusChannel;
   voices: readonly string[];
 }
@@ -59,6 +63,7 @@ export function createAppContainer(): AppContainer {
     player,
     library: new LibraryService(new LocalStorageLibraryRepository()),
     papers: new HttpPaperGateway(api),
+    paperChats: new LocalStoragePaperChatRepository(),
     status,
     voices: NARRATION_VOICES,
   };

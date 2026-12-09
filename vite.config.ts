@@ -49,6 +49,11 @@ export default defineConfig({
     host: '0.0.0.0',
   },
   plugins: [react(), versionFile()],
+  // The diagram view is loaded on demand, so the dev server would otherwise
+  // discover Excalidraw mid-session, re-optimise, and reload the page.
+  optimizeDeps: {
+    include: ['@excalidraw/excalidraw', '@excalidraw/mermaid-to-excalidraw'],
+  },
   define: {
     __BUILD_INFO__: JSON.stringify(info),
   },

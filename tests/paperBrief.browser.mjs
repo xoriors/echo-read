@@ -126,6 +126,32 @@ async function openApp(viewport) {
     r.fulfill({ status: 200, contentType: 'application/json', body: '{"applicationServerKey":null}' }),
   );
 
+  const askRequests = [];
+  await page.route('**/api/papers/ask', async (r) => {
+    const body = JSON.parse(r.request().postData() ?? '{}');
+    askRequests.push(body);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const drawing = body.action === 'diagram';
+    await r.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        answer: {
+          role: 'assistant',
+          text: drawing
+            ? 'The model revisits earlier chunks on a doubling schedule [S2.SS1].'
+            : 'It beats massed retrieval by 12 points [S3].\n\n- Same token budget\n- One 8B model\n\n```rust\nfn main() {}\n```',
+          diagram: drawing
+            ? { title: 'Spaced retrieval', mermaid: 'flowchart LR\n  Q["Query"] --> R["Retrieve chunk"]\n  R --> S["Schedule next revisit"]\n  S --> R\n  R --> A["Answer"]' }
+            : null,
+          followUps: ['Which benchmarks?', 'What does it cost?', 'Would it work on 70B?'],
+          ...(body.deep ? { deep: true } : {}),
+          at: new Date().toISOString(),
+        },
+      }),
+    });
+  });
+
   const briefRequests = [];
   await page.route('**/api/brief-paper', async (r) => {
     briefRequests.push(JSON.parse(r.request().postData() ?? '{}'));
@@ -172,12 +198,12 @@ async function openApp(viewport) {
 
   await page.goto(`${BASE}/tests/pages/mobileLayout.html`);
   await page.waitForSelector('[role="tab"]');
-  return { page, briefRequests, spoken, discoverRequests, list };
+  return { page, briefRequests, spoken, discoverRequests, list, askRequests };
 }
 
 // --- Desktop -----------------------------------------------------------------
 {
-  const { page, briefRequests, spoken } = await openApp({ width: 1100, height: 900 });
+  const { page, briefRequests, spoken, askRequests } = await openApp({ width: 1100, height: 900 });
 
   await page.locator('[role="tab"]', { hasText: 'Paper' }).click();
   const input = page.getByLabel('Paper link or arXiv id');
@@ -258,6 +284,58 @@ async function openApp(viewport) {
 
   if (SCREENSHOTS) await page.screenshot({ path: `${SCREENSHOTS}/paper-full.png`, fullPage: true });
 
+  // Ask about the paper: one-tap actions, typed questions, citations, diagrams, listening.
+  const chat = page.locator('section[aria-label="Ask about this paper"]');
+  // The dev server compiles Excalidraw on first request, which can outlast a
+  // dynamic import; built bundles have no such step. Warm it up first.
+  await page.evaluate(async () => {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      try {
+        await import('/src/client/adapters/inbound/react/components/papers/DiagramView.tsx');
+        return;
+      } catch {
+        await new Promise((resolve) => setTimeout(resolve, 2_000));
+      }
+    }
+  });
+  await chat.scrollIntoViewIfNeeded();
+  await chat.getByRole('button', { name: 'Key numbers' }).click();
+  check(await chat.getByRole('status').filter({ hasText: 'Reading the paper' }).count() === 1, 'the chat shows that it is working');
+  const firstAnswer = chat.locator('article[aria-label="Answer"]').first();
+  await firstAnswer.waitFor();
+  check(askRequests[0].paper === '2512.00001v2' && askRequests[0].action === 'numbers', 'a one-tap action asks about this paper version');
+  check((await firstAnswer.getByRole('link', { name: '§3', exact: true }).getAttribute('href')) === 'https://arxiv.org/html/2512.00001v2#S3', 'answers cite the paper with links');
+  check(await firstAnswer.locator('li').count() === 2 && (await firstAnswer.locator('pre').textContent())?.includes('fn main'), 'bullets and code render');
+  check(await chat.getByRole('button', { name: 'Which benchmarks?' }).count() === 1, 'follow-up questions are offered');
+
+  await chat.getByLabel(/Think harder/).check();
+  await chat.getByLabel('Your question').fill('Can you draw how it works?');
+  await chat.getByLabel('Your question').press('Enter');
+  await chat.locator('article[aria-label="Answer"]').nth(1).waitFor();
+  check(askRequests[1].question === 'Can you draw how it works?' && askRequests[1].deep === true, 'a typed question is sent, with Think harder');
+  check(askRequests[1].history.length === 2 && askRequests[1].history[0].role === 'user', 'with the conversation so far');
+  await chat.getByRole('button', { name: 'Draw the method' }).click();
+  const drawn = chat.locator('figure[aria-label="Diagram: Spaced retrieval"]');
+  await drawn.waitFor({ timeout: 30_000 });
+  await drawn.locator('canvas').first().waitFor({ timeout: 30_000 });
+  check(true, 'a diagram is drawn as an editable sketch');
+  check(await drawn.getByRole('button', { name: /PNG/ }).isEnabled(), 'and can be downloaded');
+  if (SCREENSHOTS) {
+    await page.waitForTimeout(800);
+    await page.getByRole('button', { name: /Settings/ }).click();
+    await drawn.evaluate((node) => node.scrollIntoView({ block: 'center' }));
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: `${SCREENSHOTS}/paper-chat.png` });
+    await page.getByRole('button', { name: /Settings/ }).click();
+  }
+
+  await firstAnswer.getByRole('button', { name: 'Listen' }).click();
+  await page.locator('section[aria-label="Now reading"]').waitFor();
+  check((await page.locator('section[aria-label="Now reading"]').textContent())?.includes('Now reading: Answer'), 'an answer can be heard and read along');
+  await page.waitForTimeout(300);
+  check(spoken.some((said) => said.includes('It beats massed retrieval') && !said.includes('[S3]') && !said.includes('fn main')), 'without citations or code read aloud');
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+
   // The library keeps the brief, so reopening needs no new request.
   await page.reload();
   await page.waitForSelector('[role="tab"]');
@@ -265,6 +343,7 @@ async function openApp(viewport) {
   await page.locator('text=Spaced Retrieval for Language Models').first().click();
   await page.waitForSelector('article[aria-label="Paper brief"]');
   check(briefRequests.length === 1, 'reopening a paper from history shows its brief without asking again');
+  check(await page.locator('article[aria-label="Answer"]').count() === 3, 'and its conversation is still there');
 
   await page.close();
 }

@@ -2,6 +2,7 @@ import { Router } from 'express';
 
 import {
   API_ROUTES,
+  type AskPaperResponse,
   type BriefPaperResponse,
   type DiscoverPapersResponse,
   type ReadingListResponse,
@@ -10,7 +11,9 @@ import { parseArxivId } from '../../../../shared/domain/arxiv';
 import { ContentUnavailableError, ValidationError } from '../../../../shared/domain/errors';
 import type { PaperBriefQueue } from '../../../application/paperBriefQueue';
 import type { ReadingListRepository } from '../../../application/ports/readingListRepository';
+import type { AskPaperUseCase } from '../../../application/usecases/askPaper';
 import type { DiscoverPapersUseCase } from '../../../application/usecases/discoverPapers';
+import { isPaperChatAction } from '../../../../shared/domain/paperChat';
 import { route } from './errorMiddleware';
 
 /** More than a day's reading is a backlog; this also bounds one request's cost. */
@@ -20,6 +23,7 @@ export interface PapersUseCases {
   discoverPapers: DiscoverPapersUseCase;
   readingList: ReadingListRepository;
   briefQueue: PaperBriefQueue;
+  askPaper: AskPaperUseCase;
 }
 
 /**
@@ -28,7 +32,7 @@ export interface PapersUseCases {
  * Like the study routes, every reading-list route works from the signed owner
  * cookie, never from an id the client sends.
  */
-export function papersRouter({ discoverPapers, readingList, briefQueue }: PapersUseCases): Router {
+export function papersRouter({ discoverPapers, readingList, briefQueue, askPaper }: PapersUseCases): Router {
   const router = Router();
   const now = (): string => new Date().toISOString();
 
@@ -83,8 +87,25 @@ export function papersRouter({ discoverPapers, readingList, briefQueue }: Papers
     }),
   );
 
+  router.post(
+    API_ROUTES.askPaper,
+    route(async (request, response) => {
+      const body = (request.body ?? {}) as Record<string, unknown>;
+      const answer = await askPaper.execute({
+        paper: typeof body.paper === 'string' ? body.paper : '',
+        question: typeof body.question === 'string' ? body.question : '',
+        action: isPaperChatAction(body.action) ? body.action : undefined,
+        history: Array.isArray(body.history) ? (body.history as AskPaperRequestHistory) : [],
+        deep: body.deep === true,
+      });
+      response.json({ answer } satisfies AskPaperResponse);
+    }),
+  );
+
   return router;
 }
+
+type AskPaperRequestHistory = Array<{ role: 'user' | 'assistant'; text: string }>;
 
 function arxivIdOf(body: unknown): string {
   const id = parseArxivId(String((body as Record<string, unknown> | null)?.arxivId ?? ''));
