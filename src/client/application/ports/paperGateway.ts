@@ -18,6 +18,4 @@ export interface PaperGateway {
   figures(paper: string): Promise<PaperFigure[]>;
   /** Makes a narrated deck of one paper version, with a plain-English note per figure. */
   slides(paper: string): Promise<PaperDeck>;
-  /** The Google client id for "Open in Google Slides", or null when it is not set up. */
-  googleClientId(): Promise<string | null>;
 }

@@ -199,26 +199,6 @@ async function openApp(viewport) {
     await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(DECK) });
   });
 
-  // Google: a client id is set up, sign-in grants a token, Drive takes the upload.
-  const uploads = [];
-  await page.route('**/api/papers/export-config', (r) =>
-    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ googleClientId: 'test-client.apps.googleusercontent.com' }) }),
-  );
-  await page.route('https://accounts.google.com/gsi/client', (r) =>
-    r.fulfill({
-      contentType: 'application/javascript',
-      body: `window.google = { accounts: { oauth2: { initTokenClient: (config) => ({
-        requestAccessToken: () => { window.__googleClient = config.client_id; setTimeout(() => config.callback({ access_token: 'token-1', expires_in: 3600 }), 50); },
-      }) } } };`,
-    }),
-  );
-  await page.route('https://www.googleapis.com/upload/drive/v3/files**', async (r) => {
-    const body = r.request().postDataBuffer() ?? Buffer.alloc(0);
-    uploads.push({ url: r.request().url(), auth: r.request().headers().authorization, body });
-    await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 'deck-1', webViewLink: 'https://docs.google.com/presentation/d/deck-1/edit' }) });
-  });
-  await page.context().route('https://docs.google.com/**', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<title>Slides</title>' }));
-
   const askRequests = [];
   await page.route('**/api/papers/ask', async (r) => {
     const body = JSON.parse(r.request().postData() ?? '{}');
@@ -291,12 +271,12 @@ async function openApp(viewport) {
 
   await page.goto(`${BASE}/tests/pages/mobileLayout.html`);
   await page.waitForSelector('[role="tab"]');
-  return { page, briefRequests, spoken, discoverRequests, list, askRequests, slideRequests, uploads };
+  return { page, briefRequests, spoken, discoverRequests, list, askRequests, slideRequests };
 }
 
 // --- Desktop -----------------------------------------------------------------
 {
-  const { page, briefRequests, spoken, askRequests, slideRequests, uploads } = await openApp({ width: 1100, height: 900 });
+  const { page, briefRequests, spoken, askRequests, slideRequests } = await openApp({ width: 1100, height: 900 });
 
   await page.locator('[role="tab"]', { hasText: 'Paper' }).click();
   const input = page.getByLabel('Paper link or arXiv id');
@@ -541,15 +521,7 @@ async function openApp(viewport) {
   const notesFile = Object.keys(pptx.files).find((name) => /notesSlide\d+\.xml$/.test(name) && name !== 'ppt/notesSlides/notesSlide1.xml');
   check(notesFile !== undefined && (await pptx.file('ppt/notesSlides/notesSlide2.xml').async('string')).includes('long-context models lose facts'), 'and the narration as speaker notes');
 
-  const opened = page.context().waitForEvent('page');
-  await show.getByRole('button', { name: 'Google Slides' }).click();
-  await show.getByRole('status').filter({ hasText: 'Saved to your Google Drive' }).waitFor();
-  check(uploads.length === 1 && uploads[0].auth === 'Bearer token-1', 'Google Slides signs in to Drive and uploads the deck');
-  check(uploads[0].body.includes('application/vnd.google-apps.presentation') && uploads[0].body.includes('"name":"2512.00001 Spaced Retrieval for Language Models"'), 'converted to Google Slides, named after the paper');
-  check((await show.getByRole('link', { name: 'Open it' }).getAttribute('href')) === 'https://docs.google.com/presentation/d/deck-1/edit', 'with a link to open it');
-  const slidesTab = await opened;
-  check(slidesTab.url() === 'https://docs.google.com/presentation/d/deck-1/edit', 'and opens it');
-  await slidesTab.close();
+  check(await show.getByRole('button', { name: 'Google Slides' }).count() === 0, 'there is no Google Slides button');
   if (SCREENSHOTS) await page.screenshot({ path: `${SCREENSHOTS}/presentation-exported.png` });
 
   await page.keyboard.press('Escape');

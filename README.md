@@ -36,7 +36,7 @@ kept per paper in the browser.
 **Slides** turn a paper into a short narrated deck with its own figures,
 tables and diagrams. **Present** shows it as a full-screen 16:9 slideshow with
 speaker notes and the voice; the deck downloads as **PowerPoint** (.pptx, with
-the narration as speaker notes) or opens in **Google Slides**.
+the narration as speaker notes), which Keynote and Google Slides also open.
 
 **Discover** finds new papers on demand: it reads Hugging Face's daily papers
 and the newest arXiv submissions in the categories you pick, merges the
@@ -63,7 +63,6 @@ the environment, so CI and hosting platforms can inject them without a file.
 | `GEMINI_TEXT_MODELS` | no | One chain for every text job that has no job-specific override |
 | `GEMINI_TTS_MODELS` | no | Model chain for narration |
 | `GEMINI_DEEP_MODELS` | no | The `DEEP` job: "Think harder" in the paper chat, at high effort (default `gemini-4-argon`, then Hydrogen and the 3.x Flash chain; Argon needs billing on the key; like every job, it falls back to `GEMINI_TEXT_MODELS` when that is set) |
-| `GOOGLE_CLIENT_ID` | no | OAuth web client id for **Open in Google Slides**: uploads a paper's slides to the reader's Drive (scope `drive.file`) as Google Slides. Without it, the button downloads the .pptx and opens Drive to drop it in. Add the site's origin to the client's authorised JavaScript origins |
 | `BROWSERLESS_API_KEY` | no | Remote-browser fallback for pages that need JavaScript to render |
 | `PORT` | no | Defaults to `3000` |
 

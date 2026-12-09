@@ -271,28 +271,23 @@ function Tool({
   );
 }
 
-/** PowerPoint and Google Slides buttons, shared by the deck's header and the presentation. */
+/** The PowerPoint button, shared by the deck's header and the presentation. */
 export function ExportTools({ exporter, dark = false }: { exporter: DeckExport; dark?: boolean }): React.JSX.Element {
-  const style = dark ? 'hover:opacity-90' : 'bg-raised hover:bg-raised-hover border-line-strong text-fg';
-  const button = (job: 'pptx' | 'slides', onClick: () => void, label: string, title: string): React.JSX.Element => (
+  return (
     <button
       type="button"
-      onClick={onClick}
-      disabled={exporter.busy !== null}
-      aria-busy={exporter.busy === job}
-      title={title}
-      className={`flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-semibold transition-colors disabled:cursor-wait ${style}`}
+      onClick={exporter.downloadPptx}
+      disabled={exporter.busy}
+      aria-busy={exporter.busy}
+      title="Download as a PowerPoint (.pptx) file, with speaker notes"
+      className={`flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-semibold transition-colors disabled:cursor-wait ${
+        dark ? 'hover:opacity-90' : 'bg-raised hover:bg-raised-hover border-line-strong text-fg'
+      }`}
       style={dark ? TOOL.idle : undefined}
     >
-      <span className="w-4 h-4 inline-flex [&>svg]:w-4 [&>svg]:h-4">{exporter.busy === job ? <LoaderIcon /> : <DownloadIcon />}</span>
-      <span>{label}</span>
+      <span className="w-4 h-4 inline-flex [&>svg]:w-4 [&>svg]:h-4">{exporter.busy ? <LoaderIcon /> : <DownloadIcon />}</span>
+      <span>PowerPoint</span>
     </button>
-  );
-  return (
-    <>
-      {button('pptx', exporter.downloadPptx, 'PowerPoint', 'Download as a PowerPoint (.pptx) file, with speaker notes')}
-      {button('slides', exporter.openInGoogleSlides, 'Google Slides', 'Open as a Google Slides presentation')}
-    </>
   );
 }
 
@@ -306,12 +301,7 @@ export function ExportStatus({ exporter, dark = false }: { exporter: DeckExport;
   if (!exporter.done) return null;
   return (
     <p className={`text-sm px-3 pb-2 ${dark ? '' : 'text-muted'}`} style={dark ? { color: '#cbd5e1' } : undefined} role="status">
-      {exporter.done.text}{' '}
-      {exporter.done.href && (
-        <a href={exporter.done.href} target="_blank" rel="noopener noreferrer" className="text-blue-400 underline">
-          Open it
-        </a>
-      )}
+      {exporter.done}
     </p>
   );
 }
