@@ -342,12 +342,14 @@ async function openApp(viewport) {
   check(await viewer.locator('img').isVisible(), 'a figure opens full size');
   check((await viewer.getByRole('link', { name: 'Open in the paper' }).getAttribute('href')) === 'https://arxiv.org/html/2512.00001v2#S1.F1', 'with a link to it in the paper');
   check((await viewer.innerText()).includes('massed retrieval falls off'), 'and its whole caption');
+  // A click on the caption leaves nothing focused; the keys must still work.
+  await viewer.getByText('massed retrieval falls off').click();
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');
   const tableViewer = page.getByRole('dialog', { name: 'Table 1' });
   await tableViewer.waitFor();
-  check((await tableViewer.locator('td').filter({ hasText: '84.9 ± 0.3' }).count()) === 1, 'the arrow keys walk through them, and a table shows its cells');
+  check((await tableViewer.locator('td').filter({ hasText: '84.9 ± 0.3' }).count()) === 1, 'the arrow keys walk through them, even after a click inside, and a table shows its cells');
   if (SCREENSHOTS) await page.screenshot({ path: `${SCREENSHOTS}/paper-figure-viewer.png` });
   await page.keyboard.press('Escape');
   await tableViewer.waitFor({ state: 'detached' });

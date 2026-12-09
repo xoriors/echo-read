@@ -33,7 +33,17 @@ const LIST_RETRY_POLICY: RetryPolicy = {
  */
 const ASK_RETRY_POLICY: RetryPolicy = { ...CONTENT_RETRY_POLICY, attempts: 2 };
 
+/** Papers whose figures are kept for the session; a reader has only a few open. */
+const FIGURES_KEPT = 16;
+
 export class HttpPaperGateway implements PaperGateway {
+  /**
+   * Figures by paper. The gallery and the Markdown download both want them,
+   * so the download reuses what the gallery fetched (or is fetching) instead
+   * of waiting on arXiv again. A failure is forgotten, so it can be retried.
+   */
+  private readonly figuresByPaper = new Map<string, Promise<PaperFigure[]>>();
+
   constructor(private readonly api: ApiClient) {}
 
   discover(request: DiscoveryRequest): Promise<DiscoveryResult> {
@@ -75,9 +85,18 @@ export class HttpPaperGateway implements PaperGateway {
     return (await this.api.post<AskPaperResponse>(API_ROUTES.askPaper, request, ASK_RETRY_POLICY)).answer;
   }
 
-  async figures(paper: string): Promise<PaperFigure[]> {
-    return (
-      await this.api.post<PaperFiguresResponse>(API_ROUTES.paperFigures, { paper } satisfies PaperFiguresRequest, LIST_RETRY_POLICY)
-    ).figures;
+  figures(paper: string): Promise<PaperFigure[]> {
+    const known = this.figuresByPaper.get(paper);
+    if (known) return known;
+
+    const loading = this.api
+      .post<PaperFiguresResponse>(API_ROUTES.paperFigures, { paper } satisfies PaperFiguresRequest, LIST_RETRY_POLICY)
+      .then((response) => response.figures);
+    this.figuresByPaper.set(paper, loading);
+    loading.catch(() => {
+      if (this.figuresByPaper.get(paper) === loading) this.figuresByPaper.delete(paper);
+    });
+    while (this.figuresByPaper.size > FIGURES_KEPT) this.figuresByPaper.delete(this.figuresByPaper.keys().next().value as string);
+    return loading;
   }
 }

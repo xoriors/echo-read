@@ -76,6 +76,17 @@ export function parseArxivFigures(html: string): ParsedFigure[] {
   return figuresOf(body, boundariesOf(body));
 }
 
+/**
+ * The page's `<base href>`, as written, when its head sets one: a browser
+ * resolves the page's relative links (its images) against it, not the page.
+ */
+export function baseHrefOf(html: string): string | null {
+  const head = html.slice(0, indexOrEnd(html, /<body\b/i));
+  const tag = /<base\b([^>]*)>/i.exec(head);
+  const href = tag ? attributeOf(tag[1], 'href') : null;
+  return href ? decodeEntities(href) : null;
+}
+
 type Boundary = { index: number; id: string | null; level: number };
 
 /** Where each outline section starts; a skipped section (the bibliography) has no id. */
@@ -159,7 +170,8 @@ function figuresOf(body: string, boundaries: Boundary[]): ParsedFigure[] {
     const id = attributeOf(node.attributes, 'id');
     if (!id) return;
     const classes = attributeOf(node.attributes, 'class') ?? '';
-    const tag = /<span\b[^>]*class="[^"]*ltx_tag[^"]*"[^>]*>([\s\S]*?)<\/span>\s*(?:<\/span>\s*)?/i.exec(caption);
+    // A footnote inside an unnumbered caption carries its own `ltx_tag_note`, which is not the float's label.
+    const tag = /<span\b[^>]*class="(?![^"]*\bltx_tag_note\b)[^"]*\bltx_tag\b[^"]*"[^>]*>([\s\S]*?)<\/span>\s*(?:<\/span>\s*)?/i.exec(caption);
     let label = tag ? displayText(tag[0]).replace(/[:.\s]+$/, '') : '';
     let captionText = displayText(tag ? caption.replace(tag[0], '') : caption).replace(/^[:.\s]+/, '');
     if (!label) {
@@ -171,7 +183,8 @@ function figuresOf(body: string, boundaries: Boundary[]): ParsedFigure[] {
       }
     }
     // LaTeXML marks every float with its kind; the printed label is only for display.
-    const kind = /\bltx_algorithm\b/.test(classes) ? 'algorithm' : /\bltx_table\b/.test(classes) ? 'table' : 'figure';
+    // Algorithms come as `ltx_algorithm` or, from the algorithm packages, `ltx_float_algorithm`.
+    const kind = /\bltx_(?:float_)?algorithm\b/.test(classes) ? 'algorithm' : /\bltx_table\b/.test(classes) ? 'table' : 'figure';
 
     const sources = [...content.matchAll(/<(?:img\b[^>]*\bsrc|object\b[^>]*\bdata)="([^"]+)"/gi)].map((match) => decodeEntities(match[1]));
     figures.push({
@@ -347,6 +360,10 @@ function stripNoise(html: string): string {
     .replace(/<(script|style|noscript|svg|nav|header|footer|button)\b[\s\S]*?<\/\1>/gi, ' ');
 }
 
+/** Stands in for the ` | ` between table cells until each line is trimmed. */
+const CELL_SEPARATOR = '\uE002';
+const TRAILING_CELL_SEPARATOR = /\s*\uE002$/;
+
 /**
  * Plain text from a fragment of LaTeXML.
  *
@@ -362,13 +379,20 @@ export function textOf(fragment: string, mathAs: (tex: string) => string = (tex)
         const tex = attributeOf(attributes, 'alttext');
         return tex ? ` ${mathAs(decodeEntities(tex))} ` : ' ';
       })
-      .replace(/<\/t[dh]>/gi, ' | ')
+      // A placeholder, so only the separator added here is trimmed from a row's end, never a `|` of the text (`|V|`).
+      .replace(/<\/t[dh]>/gi, ` ${CELL_SEPARATOR} `)
       .replace(/<img\b[^>]*>/gi, ' ')
       .replace(/<(br|\/p|\/div|\/li|\/h[1-6]|\/figcaption|\/blockquote|\/tr)\b[^>]*>/gi, '\n')
       .replace(/<[^>]+>/g, ''),
   )
     .split('\n')
-    .map((line) => line.replace(/[ \t ]+/g, ' ').trim().replace(/\s*\|$/, ''))
+    .map((line) =>
+      line
+        .replace(/[ \t ]+/g, ' ')
+        .trim()
+        .replace(TRAILING_CELL_SEPARATOR, '')
+        .replaceAll(CELL_SEPARATOR, '|'),
+    )
     .filter((line, index, lines) => line.length > 0 || (index > 0 && lines[index - 1].length > 0))
     .join('\n')
     .trim();

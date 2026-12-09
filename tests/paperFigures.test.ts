@@ -133,6 +133,27 @@ check(
   check(listed.length === 8 && listed[0].url.includes('2512.24601v3#'), 'figures are read from the page, pinned to the version served');
   const none = await new PaperFiguresUseCase({ ...source, html: async () => null }).execute({ paper: '2512.24601' });
   check(none.length === 0, 'a paper without HTML has none, which is not an error');
+
+  // Should a page set `<base href>` (arXiv's do not today), images resolve against it, as in a browser.
+  const based = `<html><head><base href="/html/2310.06825v1/"/></head><body><article class="ltx_document">
+<section id="S1" class="ltx_section"><h2 class="ltx_title">Intro</h2>
+<figure id="S1.F1" class="ltx_figure"><img src="x1.png"><img src="./x1.png"><figcaption class="ltx_caption"><span class="ltx_tag ltx_tag_figure">Figure 1: </span>Based.</figcaption></figure>
+<figure id="alg1" class="ltx_float ltx_float_algorithm ltx_framed_top"><figcaption class="ltx_caption"><span class="ltx_tag ltx_tag_float">Algorithm 1</span> Ruled.</figcaption>
+<div class="ltx_listing"><div class="ltx_listingline">for <math alttext="i=1"></math> to <math alttext="|V|"></math> do</div></div></figure>
+<figure id="S1.T1" class="ltx_table"><figcaption class="ltx_caption"><span class="ltx_tag ltx_tag_table">Table 1: </span>Sizes.</figcaption><table><tr><th>Graph</th><th><math alttext="|V|"></math></th></tr></table></figure>
+<figure id="S1.F2" class="ltx_figure"><figcaption class="ltx_caption">Unnumbered<span class="ltx_note ltx_role_footnote"><span class="ltx_note_content"><span class="ltx_tag ltx_tag_note">1</span>A note.</span></span></figcaption></figure>
+</section></article></body></html>`;
+  const fromBase = await new PaperFiguresUseCase({ ...source, html: async () => ({ html: based, version: 1, url: 'https://arxiv.org/html/2310.06825v1' }) }).execute({
+    paper: '2310.06825v1',
+  });
+  const [image, ruled, sizes, noted] = fromBase;
+  check(
+    image.images.length === 1 && image.images[0] === 'https://arxiv.org/html/2310.06825v1/x1.png',
+    `a bare file name resolves against the page's <base href>, once (${image.images.join(', ')})`,
+  );
+  check(ruled.kind === 'algorithm' && ruled.lines[0] === 'for i=1 to |V| do', `a ruled algorithm float is an algorithm (${ruled.kind}: ${ruled.lines[0]})`);
+  check(JSON.stringify(sizes.rows) === JSON.stringify([['Graph', '|V|']]), `a cell ending in | keeps it (${JSON.stringify(sizes.rows)})`);
+  check(noted.label === '', `a footnote's tag is not a float's label (${noted.label})`);
 }
 
 console.log(failures.length === 0 ? '\nDONE all passed' : `\nDONE ${failures.length} failed`);
