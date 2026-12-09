@@ -6,6 +6,7 @@ import type { GroundingSource } from '../../../../shared/domain/groundingSource'
 import type { ReadMode } from '../../../../shared/domain/readMode';
 import { BRIEF_LAYER_LABEL, briefToMarkdown, briefingScript, type BriefLayer, type PaperBrief } from '../../../../shared/domain/paperBrief';
 import { chatAnswerScript, type PaperChatTurn } from '../../../../shared/domain/paperChat';
+import { deckScript, type PaperDeck } from '../../../../shared/domain/paperSlides';
 import type { LoadContentCommand } from '../../../application/usecases/loadContent';
 import type { LibraryEntry } from '../../../domain/library';
 import type {
@@ -78,7 +79,8 @@ const DEFAULT_PREFERENCES: ReadingPreferences = {
 /** What of an open paper the player holds, and the exact script it was given. */
 type HeldPaper =
   | { kind: 'layer'; layer: BriefLayer; script: string }
-  | { kind: 'answer'; turn: PaperChatTurn; script: string };
+  | { kind: 'answer'; turn: PaperChatTurn; script: string }
+  | { kind: 'slides'; script: string };
 
 /**
  * The driving adapter: it wires user gestures to use cases and renders the
@@ -87,7 +89,7 @@ type HeldPaper =
  */
 
 export default function App(): React.JSX.Element {
-  const { loadContent, player, library: libraryService, study, cardSpeaker, voices, papers } = useContainer();
+  const { loadContent, player, library: libraryService, study, cardSpeaker, voices, papers, paperDecks } = useContainer();
 
   const controller = useContentForm();
   const narration = useNarration();
@@ -361,13 +363,38 @@ export default function App(): React.JSX.Element {
     [holdPaper, openDocument, player, setStatus],
   );
 
+  const listenToSlides = useCallback(
+    async (deck: PaperDeck, fromSlide: number) => {
+      if (!openDocument?.paper) return;
+      setError(null);
+      const { script, offsets } = deckScript(deck);
+      const start = offsets[fromSlide] ?? 0;
+      // The same deck already loaded: move the voice, keeping the speech made so far.
+      if (narration.isLoaded && heldPaper?.kind === 'slides' && heldPaper.script === script) {
+        setReadingAlong(true);
+        player.playFromCharacter(start);
+        return;
+      }
+      holdPaper({ kind: 'slides', script }, true);
+      setStatus('Generating audio...');
+      await player.load(script, { autoplay: start === 0 });
+      if (start > 0) player.playFromCharacter(start);
+    },
+    [heldPaper, holdPaper, narration.isLoaded, openDocument, player, setStatus],
+  );
+  const handleListenSlides = useCallback(
+    (deck: PaperDeck, fromSlide: number) => void listenToSlides(deck, fromSlide),
+    [listenToSlides],
+  );
+
   /** The brief as Markdown, with the paper's figures when they can be had. */
   const handleDownloadBrief = useCallback(
     async (brief: PaperBrief) => {
-      const figures = brief.readFrom === 'html' ? await papers.figures(chatKey(brief)).catch(() => []) : [];
-      downloadTextFile(`arXiv-${brief.paper.arxivId}-brief.md`, briefToMarkdown(brief, figures));
+      const figures = await papers.figures(chatKey(brief)).catch(() => []);
+      const deck = paperDecks.read().byPaper[chatKey(brief)] ?? null;
+      downloadTextFile(`arXiv-${brief.paper.arxivId}-brief.md`, briefToMarkdown(brief, figures, deck));
     },
-    [papers],
+    [paperDecks, papers],
   );
 
   const handleCopyLink = useCallback(async () => {
@@ -497,8 +524,11 @@ export default function App(): React.JSX.Element {
             preparing={narration.state === PlaybackState.Buffering}
             listeningTo={narration.isLoaded && heldPaper?.kind === 'answer' ? heldPaper.turn.at : null}
             onListenAnswer={handleListenAnswer}
+            slidesProgress={narration.isLoaded && readingAlong && heldPaper?.kind === 'slides' ? narration.documentProgress : null}
+            onListenSlides={handleListenSlides}
             readAlong={
-              narration.isLoaded && readingAlong && heldPaper
+              // Slides follow the voice themselves; the script is not shown again.
+              narration.isLoaded && readingAlong && heldPaper && heldPaper.kind !== 'slides'
                 ? {
                     label: heldPaper.kind === 'answer' ? 'Answer' : BRIEF_LAYER_LABEL[heldPaper.layer],
                     placement: heldPaper.kind === 'answer' ? 'chat' : 'top',

@@ -9,6 +9,7 @@ import {
   type PaperFigure,
   type PaperFigureKind,
 } from '../../../../../../shared/domain/paperBrief';
+import { usePaperDeck } from '../../hooks/usePaperDeck';
 import { usePaperFigures } from '../../hooks/usePaperFigures';
 import { ExternalLink } from '../controls';
 import { CloseIcon, LoaderIcon } from '../icons';
@@ -17,6 +18,8 @@ import { CODE_BLOCK_CLASS } from './DiagramSource';
 
 /** Shown before "Show all": enough to see what the paper has without a wall of thumbnails. */
 const PREVIEW_COUNT = 6;
+
+const NO_NOTES: Readonly<Record<string, string>> = {};
 
 type Filter = 'all' | PaperFigureKind;
 
@@ -33,6 +36,9 @@ type Filter = 'all' | PaperFigureKind;
  */
 export const PaperFigures = memo(function PaperFigures({ brief }: { brief: PaperBrief }): React.JSX.Element | null {
   const { figures, loading, error } = usePaperFigures(brief);
+  // Plain-English notes come with the paper's slides, from one model call.
+  const { deck, making, error: notesError, make } = usePaperDeck(brief);
+  const notes = deck?.figureNotes ?? NO_NOTES;
   const [filter, setFilter] = useState<Filter>('all');
   const [expanded, setExpanded] = useState(false);
   const [open, setOpen] = useState<number | null>(null);
@@ -67,6 +73,23 @@ export const PaperFigures = memo(function PaperFigures({ brief }: { brief: Paper
         <h3 className="text-2xl font-bold text-fg">
           Figures and tables {figures.length > 0 && <span className="text-muted font-normal text-lg">({figures.length})</span>}
         </h3>
+        {!deck && figures.length > 0 && (
+          <button
+            type="button"
+            onClick={make}
+            disabled={making}
+            aria-busy={making}
+            title="Also makes the paper's slides"
+            className="flex items-center gap-2 px-3 py-1 rounded-full text-sm border border-line-strong bg-raised hover:bg-raised-hover text-fg disabled:cursor-wait"
+          >
+            {making && (
+              <span className="w-4 h-4 inline-flex [&>svg]:w-4 [&>svg]:h-4">
+                <LoaderIcon />
+              </span>
+            )}
+            {making ? 'Explaining… about a minute' : 'Explain in plain English'}
+          </button>
+        )}
         {kinds.length > 1 && (
           <div className="flex flex-wrap gap-2" role="group" aria-label="Show">
             {(['all', ...kinds] as const).map((kind) => {
@@ -105,6 +128,11 @@ export const PaperFigures = memo(function PaperFigures({ brief }: { brief: Paper
           {error}
         </p>
       )}
+      {notesError && !deck && (
+        <p className="text-red-400" role="alert">
+          {notesError}
+        </p>
+      )}
 
       {visible.length > 0 && (
         <ul
@@ -115,7 +143,7 @@ export const PaperFigures = memo(function PaperFigures({ brief }: { brief: Paper
         >
           {visible.map((figure, index) => (
             <li key={figure.id}>
-              <Thumbnail figure={figure} onOpen={() => setOpen(index)} />
+              <Thumbnail figure={figure} note={notes[figure.id]} onOpen={() => setOpen(index)} />
             </li>
           ))}
         </ul>
@@ -130,6 +158,7 @@ export const PaperFigures = memo(function PaperFigures({ brief }: { brief: Paper
       {open !== null && shown[open] && (
         <FigureViewer
           brief={brief}
+          notes={notes}
           figures={shown}
           index={open}
           onMove={(next) => {
@@ -144,7 +173,7 @@ export const PaperFigures = memo(function PaperFigures({ brief }: { brief: Paper
   );
 });
 
-function Thumbnail({ figure, onOpen }: { figure: PaperFigure; onOpen: () => void }): React.JSX.Element {
+function Thumbnail({ figure, note, onOpen }: { figure: PaperFigure; note: string | undefined; onOpen: () => void }): React.JSX.Element {
   return (
     <button
       type="button"
@@ -161,7 +190,7 @@ function Thumbnail({ figure, onOpen }: { figure: PaperFigure; onOpen: () => void
           className="text-xs text-muted"
           style={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}
         >
-          {figure.caption}
+          {note ?? figure.caption}
         </p>
       </div>
     </button>
@@ -198,12 +227,14 @@ function Preview({ figure }: { figure: PaperFigure }): React.JSX.Element {
 /** One figure at full size, as a dialog: Esc closes, the arrow keys move. */
 function FigureViewer({
   brief,
+  notes,
   figures,
   index,
   onMove,
   onClose,
 }: {
   brief: PaperBrief;
+  notes: Readonly<Record<string, string>>;
   figures: PaperFigure[];
   index: number;
   onMove: (index: number) => void;
@@ -295,6 +326,12 @@ function FigureViewer({
 
         <div className="overflow-auto p-4 space-y-4">
           <FigureBody figure={figure} />
+          {notes[figure.id] && (
+            <p className="text-fg leading-relaxed border-l-4 border-blue-500 pl-3">
+              <span className="font-semibold">In plain English: </span>
+              {notes[figure.id]}
+            </p>
+          )}
           <p className="text-secondary leading-relaxed whitespace-pre-line">{figure.caption}</p>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
             <ExternalLink href={figure.url}>Open in the paper</ExternalLink>
@@ -316,13 +353,14 @@ function FigureViewer({
   );
 }
 
-function FigureBody({ figure }: { figure: PaperFigure }): React.JSX.Element | null {
+/** A figure at full size: its images, its table or its algorithm. */
+export function FigureBody({ figure, maxHeight = '62vh' }: { figure: PaperFigure; maxHeight?: string }): React.JSX.Element | null {
   if (figure.images.length > 0) {
     return (
       <div className="space-y-3">
         {figure.images.map((image) => (
           <div key={image} className="rounded-lg p-2 flex justify-center" style={{ background: '#fff' }}>
-            <img src={image} alt={figure.caption.slice(0, 200)} className="object-contain" style={{ maxWidth: '100%', maxHeight: '62vh' }} />
+            <img src={image} alt={figure.caption.slice(0, 200)} className="object-contain" style={{ maxWidth: '100%', maxHeight }} />
           </div>
         ))}
       </div>
@@ -330,7 +368,7 @@ function FigureBody({ figure }: { figure: PaperFigure }): React.JSX.Element | nu
   }
   if (figure.rows.length > 0) {
     return (
-      <div className="overflow-auto rounded-lg border border-line" style={{ maxHeight: '62vh' }}>
+      <div className="overflow-auto rounded-lg border border-line" style={{ maxHeight }}>
         <table className="min-w-full text-sm text-left">
           <tbody>
             {figure.rows.map((row, rowIndex) => (
@@ -357,7 +395,7 @@ function FigureBody({ figure }: { figure: PaperFigure }): React.JSX.Element | nu
   return null;
 }
 
-function NavButton({
+export function NavButton({
   disabled,
   onClick,
   label,

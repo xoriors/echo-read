@@ -2,7 +2,7 @@ import { arxivLinks, parseArxivId, type ArxivId } from '../../../shared/domain/a
 import { ValidationError } from '../../../shared/domain/errors';
 import type { PaperFigure } from '../../../shared/domain/paperBrief';
 import { baseHrefOf, parseArxivFigures, type ParsedFigure } from '../../domain/arxivHtml';
-import type { PaperSource } from '../ports/paperSource';
+import type { PaperHtml, PaperSource } from '../ports/paperSource';
 
 /**
  * The figures, tables and algorithms of one paper version, read from its
@@ -23,10 +23,14 @@ export class PaperFiguresUseCase {
     const html = await this.papers.html(requested);
     if (!html) return [];
     // Pinned to the version served, as the brief is.
-    const paper: ArxivId = { id: requested.id, version: requested.version ?? html.version };
-    const pageUrl = documentBase(html.url ?? arxivLinks.html(paper), baseHrefOf(html.html));
-    return parseArxivFigures(html.html).map((figure) => toPaperFigure(paper, pageUrl, figure));
+    return figuresOfPage({ id: requested.id, version: requested.version ?? html.version }, html);
   }
+}
+
+/** Every figure of a fetched page, with links and images resolved against it. */
+export function figuresOfPage(paper: ArxivId, html: PaperHtml): PaperFigure[] {
+  const pageUrl = documentBase(html.url ?? arxivLinks.html(paper), baseHrefOf(html.html));
+  return parseArxivFigures(html.html).map((figure) => toPaperFigure(paper, pageUrl, figure));
 }
 
 /** What the page's relative links resolve against: its `<base href>` when it has one, else where it was served. */

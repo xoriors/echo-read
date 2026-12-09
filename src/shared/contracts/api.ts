@@ -8,6 +8,7 @@ import type { ReadMode, SummaryMode } from '../domain/readMode';
 import type { ExplanationFeedback } from '../domain/explanationFeedback';
 import type { Flashcard, QuizItem } from '../domain/studyPack';
 import type { PaperChatAction, PaperChatTurn } from '../domain/paperChat';
+import type { PaperDeck } from '../domain/paperSlides';
 
 /**
  * The wire contract between the browser hexagon and the server hexagon.
@@ -29,6 +30,7 @@ export const API_ROUTES = {
   readingListBrief: '/api/papers/reading-list/brief',
   askPaper: '/api/papers/ask',
   paperFigures: '/api/papers/figures',
+  paperSlides: '/api/papers/slides',
   extractPdf: '/api/extract-pdf',
   generateSpeech: '/api/generate-speech',
   studyPack: '/api/study-pack',
@@ -78,6 +80,13 @@ export interface PaperFiguresRequest {
 export interface PaperFiguresResponse {
   figures: PaperFigure[];
 }
+
+export interface PaperSlidesRequest {
+  /** The paper as the brief read it, e.g. `2512.24601v3`. */
+  paper: string;
+}
+
+export type PaperSlidesResponse = PaperDeck;
 
 export interface AskPaperResponse {
   answer: PaperChatTurn;
