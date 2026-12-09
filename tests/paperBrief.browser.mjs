@@ -60,7 +60,12 @@ const BRIEF = {
   limitations: [{ text: 'Not stated by the authors: one model size only, so scaling is untested.', sectionIds: [] }],
   openQuestions: [{ text: 'Does the gain hold for models over 70B parameters?', sectionIds: [] }],
   keyTerms: [{ term: 'Massed retrieval', definition: 'Retrieving all earlier context in one step.', sectionId: 'S2' }],
-  figures: [
+  readFrom: 'html',
+  droppedCitations: 1,
+  generatedAt: '2026-12-09T00:00:00Z',
+};
+
+const FIGURES = [
     {
       id: 'S1.F1', kind: 'figure', label: 'Figure 1', sectionId: 'S1', url: 'https://arxiv.org/html/2512.00001v2#S1.F1',
       caption: 'Accuracy against input length: spaced retrieval holds steady while massed retrieval falls off past 128K tokens.',
@@ -81,11 +86,7 @@ const BRIEF = {
       caption: 'Accuracy (%) on four long-context benchmarks, mean ± std over 3 seeds.', images: [], lines: [],
       rows: [['Method', 'NIAH', 'OOLONG', 'CodeQA', 'BrowseComp+'], ['Massed', '71.2 ± 0.4', '40.1 ± 1.1', '38.0 ± 0.9', '22.5 ± 1.3'], ['Spaced (ours)', '84.9 ± 0.3', '52.6 ± 0.8', '49.7 ± 1.0', '35.1 ± 1.2']],
     },
-  ],
-  readFrom: 'html',
-  droppedCitations: 1,
-  generatedAt: '2026-12-09T00:00:00Z',
-};
+  ];
 
 const DISCOVERY = {
   generatedAt: new Date().toISOString(),
@@ -159,6 +160,10 @@ async function openApp(viewport) {
       body: `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#fff"/><line x1="30" y1="160" x2="300" y2="160" stroke="#333"/><line x1="30" y1="20" x2="30" y2="160" stroke="#333"/>${bars}</svg>`,
     });
   });
+
+  await page.route('**/api/papers/figures', (r) =>
+    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ figures: FIGURES }) }),
+  );
 
   const askRequests = [];
   await page.route('**/api/papers/ask', async (r) => {

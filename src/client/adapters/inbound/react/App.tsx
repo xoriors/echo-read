@@ -43,6 +43,7 @@ import { useLibrary } from './hooks/useLibrary';
 import { useNarration } from './hooks/useNarration';
 import { useSleepTimer } from './hooks/useSleepTimer';
 import { useStatusMessage } from './hooks/useStatusMessage';
+import { chatKey } from '../../../domain/paperChats';
 
 const DOWNLOAD_FILE_NAME = 'EchoRead_Document.txt';
 const COPIED_FEEDBACK_MS = 2_000;
@@ -86,7 +87,7 @@ type HeldPaper =
  */
 
 export default function App(): React.JSX.Element {
-  const { loadContent, player, library: libraryService, study, cardSpeaker, voices } = useContainer();
+  const { loadContent, player, library: libraryService, study, cardSpeaker, voices, papers } = useContainer();
 
   const controller = useContentForm();
   const narration = useNarration();
@@ -360,6 +361,15 @@ export default function App(): React.JSX.Element {
     [holdPaper, openDocument, player, setStatus],
   );
 
+  /** The brief as Markdown, with the paper's figures when they can be had. */
+  const handleDownloadBrief = useCallback(
+    async (brief: PaperBrief) => {
+      const figures = brief.readFrom === 'html' ? await papers.figures(chatKey(brief)).catch(() => []) : [];
+      downloadTextFile(`arXiv-${brief.paper.arxivId}-brief.md`, briefToMarkdown(brief, figures));
+    },
+    [papers],
+  );
+
   const handleCopyLink = useCallback(async () => {
     if (!openDocument?.shareLink) return;
     if (!(await copyToClipboard(openDocument.shareLink))) return;
@@ -506,9 +516,7 @@ export default function App(): React.JSX.Element {
             onListen={(layer) => void handleListen(layer)}
             onCopyLink={handleCopyLink}
             onSaveForLater={handleSaveForLater}
-            onDownload={() =>
-              downloadTextFile(`arXiv-${openDocument.paper!.paper.arxivId}-brief.md`, briefToMarkdown(openDocument.paper!))
-            }
+            onDownload={() => void handleDownloadBrief(openDocument.paper!)}
           />
         )}
 

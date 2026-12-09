@@ -1,16 +1,18 @@
-import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
+  FIGURE_KINDS,
   FIGURE_KIND_LABEL,
-  sectionById,
-  sectionLabel,
+  figureName,
   type PaperBrief,
   type PaperFigure,
   type PaperFigureKind,
 } from '../../../../../../shared/domain/paperBrief';
 import { usePaperFigures } from '../../hooks/usePaperFigures';
+import { ExternalLink } from '../controls';
 import { CloseIcon, LoaderIcon } from '../icons';
-import { CitationLink, citationText } from './citations';
+import { Citations } from './citations';
+import { CODE_BLOCK_CLASS } from './DiagramSource';
 
 /** Shown before "Show all": enough to see what the paper has without a wall of thumbnails. */
 const PREVIEW_COUNT = 6;
@@ -22,6 +24,11 @@ type Filter = 'all' | PaperFigureKind;
  *
  * Thumbnails first, so a reader can scan what the paper shows; any one opens
  * full size with its whole caption, and the arrow keys walk through the rest.
+ * Keyed by paper where it is used, so a new paper starts with fresh state.
+ *
+ * Layout that the gallery cannot do without (the grid, the overlay) is set
+ * inline as well as by class, so it holds even where the stylesheet has not
+ * generated a class.
  */
 export const PaperFigures = memo(function PaperFigures({ brief }: { brief: PaperBrief }): React.JSX.Element | null {
   const { figures, loading, error } = usePaperFigures(brief);
@@ -29,19 +36,14 @@ export const PaperFigures = memo(function PaperFigures({ brief }: { brief: Paper
   const [expanded, setExpanded] = useState(false);
   const [open, setOpen] = useState<number | null>(null);
 
-  const kinds = useMemo(
-    () => (['figure', 'table', 'algorithm'] as const).filter((kind) => figures.some((figure) => figure.kind === kind)),
-    [figures],
-  );
+  const counts = useMemo(() => {
+    const byKind: Record<PaperFigureKind, number> = { figure: 0, table: 0, algorithm: 0 };
+    for (const figure of figures) byKind[figure.kind]++;
+    return byKind;
+  }, [figures]);
+  const kinds = FIGURE_KINDS.filter((kind) => counts[kind] > 0);
   const shown = useMemo(() => (filter === 'all' ? figures : figures.filter((figure) => figure.kind === filter)), [figures, filter]);
   const visible = expanded ? shown : shown.slice(0, PREVIEW_COUNT);
-
-  // A new paper starts from the top of its own gallery.
-  useEffect(() => {
-    setFilter('all');
-    setExpanded(false);
-    setOpen(null);
-  }, [brief.paper.arxivId, brief.paper.version]);
 
   if (brief.readFrom === 'pdf') {
     return (
@@ -49,10 +51,7 @@ export const PaperFigures = memo(function PaperFigures({ brief }: { brief: Paper
         <h3 className="text-2xl font-bold text-fg">Figures and tables</h3>
         <p className="text-muted">
           arXiv has no HTML version of this paper, so its figures can only be seen in the{' '}
-          <a href={brief.paper.pdfUrl} target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:underline">
-            PDF
-          </a>
-          .
+          <ExternalLink href={brief.paper.pdfUrl}>PDF</ExternalLink>.
         </p>
       </section>
     );
@@ -69,7 +68,7 @@ export const PaperFigures = memo(function PaperFigures({ brief }: { brief: Paper
         {kinds.length > 1 && (
           <div className="flex flex-wrap gap-2" role="group" aria-label="Show">
             {(['all', ...kinds] as const).map((kind) => {
-              const count = kind === 'all' ? figures.length : figures.filter((figure) => figure.kind === kind).length;
+              const count = kind === 'all' ? figures.length : counts[kind];
               return (
                 <button
                   key={kind}
@@ -149,13 +148,13 @@ function Thumbnail({ figure, onOpen }: { figure: PaperFigure; onOpen: () => void
       type="button"
       onClick={onOpen}
       className="w-full h-full text-left rounded-lg border border-line bg-raised/40 hover:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500 overflow-hidden flex flex-col"
-      aria-label={`Open ${figure.label || 'figure'}: ${figure.caption.slice(0, 120)}`}
+      aria-label={`Open ${figureName(figure)}: ${figure.caption.slice(0, 120)}`}
     >
       <div className="flex items-center justify-center overflow-hidden" style={{ height: '8.5rem', background: '#fff' }}>
         <Preview figure={figure} />
       </div>
       <div className="p-2 space-y-0.5">
-        <p className="text-sm font-semibold text-fg">{figure.label || 'Unnumbered'}</p>
+        <p className="text-sm font-semibold text-fg">{figureName(figure)}</p>
         <p
           className="text-xs text-muted"
           style={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}
@@ -189,7 +188,7 @@ function Preview({ figure }: { figure: PaperFigure }): React.JSX.Element {
       className="w-full h-full p-2 overflow-hidden whitespace-pre-wrap font-mono"
       style={{ fontSize: '10px', lineHeight: 1.3, color: '#1f2937', margin: 0 }}
     >
-      {lines.length > 0 ? lines.join('\n') : broken ? 'Image unavailable' : figure.label}
+      {lines.length > 0 ? lines.join('\n') : broken ? 'Image unavailable' : figureName(figure)}
     </pre>
   );
 }
@@ -209,10 +208,14 @@ function FigureViewer({
   onClose: () => void;
 }): React.JSX.Element {
   const figure = figures[index];
+  const name = figureName(figure);
   const closeRef = useRef<HTMLButtonElement>(null);
-  const section = figure.sectionId ? sectionById(brief, figure.sectionId) : undefined;
-  const previous = index > 0 ? index - 1 : null;
-  const next = index < figures.length - 1 ? index + 1 : null;
+  const isFirst = index === 0;
+  const isLast = index === figures.length - 1;
+  const move = (delta: number): void => {
+    const target = index + delta;
+    if (target >= 0 && target < figures.length) onMove(target);
+  };
 
   // Focus moves into the dialog and back to where it was when it closes.
   useEffect(() => {
@@ -221,41 +224,38 @@ function FigureViewer({
     return () => before?.focus();
   }, []);
 
-  const onKeyDown = useCallback(
-    (event: React.KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-      else if (event.key === 'ArrowLeft' && previous !== null) onMove(previous);
-      else if (event.key === 'ArrowRight' && next !== null) onMove(next);
-      else return;
-      event.preventDefault();
-    },
-    [next, onClose, onMove, previous],
-  );
+  const onKeyDown = (event: React.KeyboardEvent): void => {
+    if (event.key === 'Escape') onClose();
+    else if (event.key === 'ArrowLeft') move(-1);
+    else if (event.key === 'ArrowRight') move(1);
+    else return;
+    event.preventDefault();
+  };
 
   return (
     <div
-      className="fixed inset-0 flex items-center justify-center p-2 sm:p-6"
-      // Above the sticky player, and dark even before any stylesheet arrives.
-      style={{ position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(0, 0, 0, 0.8)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+      className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-2 sm:p-6"
+      // Above the sticky player (z-30) and the drawer (z-40).
+      style={{ position: 'fixed', inset: 0, zIndex: 50, background: 'rgba(0, 0, 0, 0.8)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
       onClick={(event) => event.target === event.currentTarget && onClose()}
       onKeyDown={onKeyDown}
     >
       <div
         role="dialog"
         aria-modal="true"
-        aria-label={figure.label || 'Figure'}
+        aria-label={name}
         className="bg-surface rounded-2xl shadow-2xl w-full flex flex-col overflow-hidden"
         style={{ maxHeight: '94vh', maxWidth: '64rem', display: 'flex', flexDirection: 'column' }}
       >
         <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-line">
           <p className="font-semibold text-fg">
-            {figure.label || 'Unnumbered'} <span className="text-subtle font-normal text-sm">({index + 1} of {figures.length})</span>
+            {name} <span className="text-subtle font-normal text-sm">({index + 1} of {figures.length})</span>
           </p>
           <div className="flex items-center gap-2">
-            <NavButton disabled={previous === null} onClick={() => previous !== null && onMove(previous)} label="Previous">
+            <NavButton disabled={isFirst} onClick={() => move(-1)} label="Previous">
               ←
             </NavButton>
-            <NavButton disabled={next === null} onClick={() => next !== null && onMove(next)} label="Next">
+            <NavButton disabled={isLast} onClick={() => move(1)} label="Next">
               →
             </NavButton>
             <button
@@ -270,25 +270,21 @@ function FigureViewer({
           </div>
         </div>
 
-        <div className="overflow-auto p-4 space-y-4" style={{ overflow: 'auto' }}>
+        <div className="overflow-auto p-4 space-y-4">
           <FigureBody figure={figure} />
           <p className="text-secondary leading-relaxed whitespace-pre-line">{figure.caption}</p>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-            <a href={figure.url} target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:underline">
-              Open in the paper
-            </a>
-            {section && (
+            <ExternalLink href={figure.url}>Open in the paper</ExternalLink>
+            {figure.sectionId && (
               <span className="text-muted">
                 In
-                <CitationLink href={section.url} title={sectionLabel(section)}>
-                  {citationText(section)}
-                </CitationLink>
+                <Citations brief={brief} sectionIds={[figure.sectionId]} />
               </span>
             )}
             {figure.images.map((image, imageIndex) => (
-              <a key={image} href={image} target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:underline">
+              <ExternalLink key={image} href={image}>
                 {figure.images.length > 1 ? `Image ${imageIndex + 1}` : 'Full-size image'}
-              </a>
+              </ExternalLink>
             ))}
           </div>
         </div>
@@ -330,7 +326,7 @@ function FigureBody({ figure }: { figure: PaperFigure }): React.JSX.Element | nu
   }
   if (figure.lines.length > 0) {
     return (
-      <pre className="overflow-x-auto rounded-lg bg-black/40 border border-line p-3 text-sm" aria-label={figure.label || 'Algorithm'}>
+      <pre className={CODE_BLOCK_CLASS} aria-label={figureName(figure)}>
         <code>{figure.lines.join('\n')}</code>
       </pre>
     );

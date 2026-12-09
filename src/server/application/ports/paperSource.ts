@@ -5,6 +5,8 @@ export interface PaperHtml {
   html: string;
   /** The version arXiv served, read from where the request ended up. */
   version: number | null;
+  /** Where the page was served from, after redirects: what its relative links resolve against. */
+  url?: string;
 }
 
 /**

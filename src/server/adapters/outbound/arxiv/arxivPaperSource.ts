@@ -37,7 +37,7 @@ export class ArxivPaperSource implements PaperSource {
     if (!/class="[^"]*ltx_document/.test(html)) return null;
 
     const served = /\/html\/[^/?#]+?v(\d+)/.exec(response.url)?.[1];
-    return { html, version: served ? Number.parseInt(served, 10) : paper.version };
+    return { html, version: served ? Number.parseInt(served, 10) : paper.version, url: response.url || arxivLinks.html(paper) };
   }
 
   async pdf(paper: ArxivId): Promise<string | null> {

@@ -11,32 +11,30 @@ export interface PaperFiguresState {
   error: string | null;
 }
 
+const NONE: PaperFiguresState = { figures: [], loading: false, error: null };
+
 /**
- * The open paper's figures: carried by the brief, or fetched once for a
- * brief written before briefs carried them. A PDF-only paper has none.
+ * The open paper's figures, read from its HTML rendering. The component that
+ * uses this is keyed by paper, so each paper starts from a fresh fetch. A
+ * PDF-only paper has none.
  */
 export function usePaperFigures(brief: PaperBrief): PaperFiguresState {
   const { papers } = useContainer();
-  const carried = brief.figures;
+  const fromHtml = brief.readFrom === 'html';
   const key = chatKey(brief);
-  const needsFetch = carried === undefined && brief.readFrom === 'html';
-  const [state, setState] = useState<PaperFiguresState>({ figures: carried ?? [], loading: needsFetch, error: null });
+  const [state, setState] = useState<PaperFiguresState>({ ...NONE, loading: fromHtml });
 
   useEffect(() => {
-    if (!needsFetch) {
-      setState({ figures: carried ?? [], loading: false, error: null });
-      return;
-    }
+    if (!fromHtml) return;
     let cancelled = false;
-    setState({ figures: [], loading: true, error: null });
     papers
       .figures(key)
       .then((figures) => !cancelled && setState({ figures, loading: false, error: null }))
-      .catch((failure: unknown) => !cancelled && setState({ figures: [], loading: false, error: messageOf(failure, 'The figures could not be loaded.') }));
+      .catch((failure: unknown) => !cancelled && setState({ ...NONE, error: messageOf(failure, 'The figures could not be loaded.') }));
     return () => {
       cancelled = true;
     };
-  }, [carried, key, needsFetch, papers]);
+  }, [fromHtml, key, papers]);
 
-  return state;
+  return fromHtml ? state : NONE;
 }

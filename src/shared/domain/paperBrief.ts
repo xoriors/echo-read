@@ -94,6 +94,13 @@ export const FIGURE_KIND_LABEL: Record<PaperFigureKind, string> = {
   algorithm: 'Algorithms',
 };
 
+export const FIGURE_KINDS = Object.keys(FIGURE_KIND_LABEL) as PaperFigureKind[];
+
+/** `Figure 3`, or what kind of thing it is when the paper did not number it. */
+export function figureName(figure: Pick<PaperFigure, 'label' | 'kind'>): string {
+  return figure.label || `Unnumbered ${figure.kind}`;
+}
+
 export interface PaperBrief {
   paper: PaperMetadata;
   /** The paper's outline, in reading order. Empty for a PDF-only paper. */
@@ -109,11 +116,6 @@ export interface PaperBrief {
   limitations: BriefPoint[];
   openQuestions: BriefPoint[];
   keyTerms: KeyTerm[];
-  /**
-   * The paper's figures, tables and algorithms, in reading order. Empty for a
-   * PDF-only paper; absent on briefs written before figures were collected.
-   */
-  figures?: PaperFigure[];
   /** How the paper was read: its HTML outline, or the PDF as a fallback. */
   readFrom: 'html' | 'pdf';
   /** Section citations the model made up and that were removed. */
@@ -233,7 +235,11 @@ function spokenHeading(brief: PaperBrief, note: SectionNote): string {
  *
  * Citations become links back to the paper, which is the point of keeping it.
  */
-export function briefToMarkdown(brief: PaperBrief): string {
+/**
+ * The brief as Markdown. Figures are not part of the brief (they are read
+ * from the paper on demand), so a caller that has them passes them in.
+ */
+export function briefToMarkdown(brief: PaperBrief, figures: readonly PaperFigure[] = []): string {
   const { paper } = brief;
   const lines: string[] = [];
   const cite = (ids: readonly string[]): string => {
@@ -269,11 +275,10 @@ export function briefToMarkdown(brief: PaperBrief): string {
     }
   }
 
-  const figures = brief.figures ?? [];
   if (figures.length > 0) {
     lines.push('## Figures and tables', '');
     for (const figure of figures) {
-      const name = figure.label || 'Unnumbered';
+      const name = figureName(figure);
       lines.push(`- **[${name}](${figure.url})**: ${figure.caption.replace(/\s+/g, ' ')}`);
       lines.push(...figure.images.map((image, index) => `  ![${name}${figure.images.length > 1 ? ` (${index + 1})` : ''}](${image})`));
     }

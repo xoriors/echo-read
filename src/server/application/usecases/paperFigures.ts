@@ -1,26 +1,45 @@
-import { parseArxivId, type ArxivId } from '../../../shared/domain/arxiv';
+import { arxivLinks, parseArxivId, type ArxivId } from '../../../shared/domain/arxiv';
 import { ValidationError } from '../../../shared/domain/errors';
 import type { PaperFigure } from '../../../shared/domain/paperBrief';
-import { parseArxivHtml } from '../../domain/arxivHtml';
+import { parseArxivFigures, type ParsedFigure } from '../../domain/arxivHtml';
 import type { PaperSource } from '../ports/paperSource';
-import { figuresFrom } from './briefPaper';
 
 /**
- * The figures, tables and algorithms of one paper version.
+ * The figures, tables and algorithms of one paper version, read from its
+ * HTML rendering.
  *
- * New briefs carry them; this serves briefs written before they did. A paper
- * with no HTML rendering has none to give, which is an empty list, not an error.
+ * They are not stored with the brief: they need no model, the paper source
+ * caches the page the brief was just written from, and keeping them out of
+ * stored briefs keeps the library small. A paper with no HTML rendering has
+ * none to give, which is an empty list, not an error.
  */
 export class PaperFiguresUseCase {
   constructor(private readonly papers: PaperSource) {}
 
   async execute({ paper: input }: { paper: string }): Promise<PaperFigure[]> {
-    const requested = parseArxivId(input ?? '');
+    const requested = parseArxivId(input);
     if (!requested) throw new ValidationError('That is not an arXiv paper id.');
 
     const html = await this.papers.html(requested);
     if (!html) return [];
+    // Pinned to the version served, as the brief is.
     const paper: ArxivId = { id: requested.id, version: requested.version ?? html.version };
-    return figuresFrom(paper, parseArxivHtml(html.html));
+    const pageUrl = html.url ?? arxivLinks.html(paper);
+    return parseArxivFigures(html.html).map((figure) => toPaperFigure(paper, pageUrl, figure));
   }
+}
+
+/** Links into the paper, and images resolved against the page as a browser would. */
+export function toPaperFigure(paper: ArxivId, pageUrl: string, figure: ParsedFigure): PaperFigure {
+  return {
+    id: figure.id,
+    kind: figure.kind,
+    label: figure.label,
+    caption: figure.caption,
+    sectionId: figure.sectionId,
+    url: arxivLinks.section(paper, figure.id),
+    images: figure.sources.map((source) => arxivLinks.asset(pageUrl, source)).filter((url): url is string => url !== null),
+    rows: figure.rows,
+    lines: figure.lines,
+  };
 }

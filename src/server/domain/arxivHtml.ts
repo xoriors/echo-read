@@ -38,7 +38,6 @@ export interface ParsedPaperHtml {
   authors: string[];
   abstract: string;
   sections: ParsedSection[];
-  figures: ParsedFigure[];
   codeUrl: string | null;
 }
 
@@ -61,10 +60,20 @@ export function parseArxivHtml(html: string): ParsedPaperHtml {
     title: textOf(firstMatch(body, /<h1\b[^>]*class="[^"]*ltx_title_document[^"]*"[^>]*>([\s\S]*?)<\/h1>/i)),
     authors: authorsOf(body),
     abstract: abstractOf(body),
-    sections: sectionsOf(body),
-    figures: figuresOf(body),
+    sections: sectionsOf(body, boundariesOf(body)),
     codeUrl: codeUrlOf(body),
   };
+}
+
+/**
+ * The paper's figures, tables and algorithms, each with its caption.
+ *
+ * Separate from {@link parseArxivHtml} because only the figures gallery
+ * needs them, and walking every float of a long paper is not free.
+ */
+export function parseArxivFigures(html: string): ParsedFigure[] {
+  const body = stripNoise(html);
+  return figuresOf(body, boundariesOf(body));
 }
 
 type Boundary = { index: number; id: string | null; level: number };
@@ -89,8 +98,7 @@ function boundariesOf(body: string): Boundary[] {
   return boundaries;
 }
 
-function sectionsOf(body: string): ParsedSection[] {
-  const boundaries = boundariesOf(body);
+function sectionsOf(body: string, boundaries: Boundary[]): ParsedSection[] {
 
   // Everything after the article proper (footer, feedback widgets) is not text.
   const articleEnd = indexOrEnd(body, /<\/article>/i);
@@ -117,6 +125,7 @@ function sectionsOf(body: string): ParsedSection[] {
 /** Past this, a table is a data dump rather than something to look at. */
 const MAX_TABLE_ROWS = 80;
 const MAX_TABLE_COLUMNS = 24;
+const MAX_ALGORITHM_LINES = 200;
 const MAX_FIGURES = 120;
 
 interface FigureNode {
@@ -129,27 +138,23 @@ interface FigureNode {
 }
 
 /**
- * The paper's figures, tables and algorithms, each with its caption.
- *
  * LaTeXML nests floats: a captioned figure may hold captioned panels ("(a)",
  * "(b)"), and an uncaptioned wrapper may hold two captioned algorithms. The
  * outermost element that has a caption of its own is the unit a reader means
  * by "Figure 3"; an uncaptioned wrapper is looked through.
  */
-function figuresOf(body: string): ParsedFigure[] {
+function figuresOf(body: string, boundaries: Boundary[]): ParsedFigure[] {
   const articleEnd = indexOrEnd(body, /<\/article>/i);
-  const boundaries = boundariesOf(body);
   const figures: ParsedFigure[] = [];
 
   const visit = (node: FigureNode): void => {
     if (figures.length >= MAX_FIGURES || node.start > articleEnd) return;
-    const content = body.slice(node.contentStart, node.end);
-    const own = withoutChildren(body, node);
-    const caption = /<figcaption\b[^>]*>([\s\S]*?)<\/figcaption>/i.exec(own)?.[1];
+    const caption = /<figcaption\b[^>]*>([\s\S]*?)<\/figcaption>/i.exec(withoutChildren(body, node))?.[1];
     if (caption === undefined) {
       node.children.forEach(visit);
       return;
     }
+    const content = body.slice(node.contentStart, node.end);
 
     const id = attributeOf(node.attributes, 'id');
     if (!id) return;
@@ -165,11 +170,8 @@ function figuresOf(body: string): ParsedFigure[] {
         captionText = captionText.slice(printed[0].length);
       }
     }
-    const kind = /^table\b/i.test(label) || (!label && /\bltx_table\b/.test(classes))
-      ? 'table'
-      : /^algorithm\b/i.test(label) || /\bltx_algorithm\b/.test(classes)
-        ? 'algorithm'
-        : 'figure';
+    // LaTeXML marks every float with its kind; the printed label is only for display.
+    const kind = /\bltx_algorithm\b/.test(classes) ? 'algorithm' : /\bltx_table\b/.test(classes) ? 'table' : 'figure';
 
     const sources = [...content.matchAll(/<(?:img\b[^>]*\bsrc|object\b[^>]*\bdata)="([^"]+)"/gi)].map((match) => decodeEntities(match[1]));
     figures.push({
@@ -226,18 +228,28 @@ function sectionAt(boundaries: Boundary[], index: number): string | null {
 }
 
 function tableRowsOf(content: string): string[][] {
-  return [...content.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)]
-    .slice(0, MAX_TABLE_ROWS)
-    .map((row) => [...row[1].matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)].slice(0, MAX_TABLE_COLUMNS).map((cell) => displayText(cell[1]).replace(/\s+/g, ' ')))
-    .filter((cells) => cells.some((cell) => cell.length > 0));
+  const rows: string[][] = [];
+  for (const row of content.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)) {
+    const cells: string[] = [];
+    for (const cell of row[1].matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)) {
+      cells.push(displayLine(cell[1]));
+      if (cells.length === MAX_TABLE_COLUMNS) break;
+    }
+    if (cells.some((cell) => cell.length > 0)) rows.push(cells);
+    if (rows.length === MAX_TABLE_ROWS) break;
+  }
+  return rows;
 }
 
 function algorithmLinesOf(content: string): string[] {
-  const lines = [...content.matchAll(/<div\b[^>]*class="[^"]*ltx_listingline[^"]*"[^>]*>([\s\S]*?)<\/div>/gi)].map((line) =>
-    displayText(line[1]).replace(/\s+/g, ' '),
-  );
-  if (lines.length > 0) return lines.filter(Boolean);
-  return displayText(content.replace(/<figcaption\b[\s\S]*?<\/figcaption>/i, '')).split('\n').filter(Boolean);
+  const lines = [...content.matchAll(/<div\b[^>]*class="[^"]*ltx_listingline[^"]*"[^>]*>([\s\S]*?)<\/div>/gi)].map((line) => displayLine(line[1]));
+  const kept = lines.length > 0 ? lines : displayText(content.replace(/<figcaption\b[\s\S]*?<\/figcaption>/i, '')).split('\n');
+  return kept.filter(Boolean).slice(0, MAX_ALGORITHM_LINES);
+}
+
+/** {@link displayText} on one line: a cell or a line of pseudo-code. */
+function displayLine(fragment: string): string {
+  return displayText(fragment).replace(/\s+/g, ' ');
 }
 
 /** Text for a person to read: like {@link textOf}, but maths as symbols where it can be. */
@@ -249,7 +261,7 @@ const TEX_SYMBOLS: Record<string, string> = {
   pm: '±', times: '×', cdot: '·', approx: '≈', sim: '∼', leq: '≤', le: '≤', geq: '≥', ge: '≥', neq: '≠',
   rightarrow: '→', to: '→', leftarrow: '←', gets: '←', Rightarrow: '⇒', infty: '∞', in: '∈', mid: '|', parallel: '∥',
   alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', epsilon: 'ε', theta: 'θ', lambda: 'λ', mu: 'μ', pi: 'π', sigma: 'σ', tau: 'τ', phi: 'φ', omega: 'ω',
-  Delta: 'Δ', Sigma: 'Σ', Omega: 'Ω', ldots: '…', dots: '…', cdots: '⋯', '%': '%', '&': '&', '_': '_', '#': '#',
+  Delta: 'Δ', Sigma: 'Σ', Omega: 'Ω', ldots: '…', dots: '…', cdots: '⋯',
 };
 
 /** `2^{13}` → `2^13`, `\mathcal{M}` → `M`, `\pm` → `±`: readable, not typeset. */
@@ -261,7 +273,9 @@ export function prettyTex(tex: string): string {
     .replace(/\\\}/g, '\uE001')
     .replace(/\\[,;:!]/g, ' ')
     .replace(/\\(?:mathcal|mathbf|mathrm|mathit|mathsf|mathtt|mathbb|text|textbf|textit|texttt|operatorname|boldsymbol)\s*\{([^{}]*)\}/g, '$1')
-    .replace(/\\([a-zA-Z]+|[%&_#])/g, (whole, name: string) => TEX_SYMBOLS[name] ?? (/^(?:left|right|big|Big|bigl|bigr|displaystyle|,|;|!|quad|qquad)$/.test(name) ? '' : whole))
+    .replace(/\\([%&_#])/g, '$1')
+    .replace(/\\([a-zA-Z]+)/g, (whole, name: string) => TEX_SYMBOLS[name] ?? (/^(?:left|right|big|Big|bigl|bigr|displaystyle|quad|qquad)$/.test(name) ? '' : whole))
+    .replace(/\{([^{}]*)\}/g, '$1')
     .replace(/\{([^{}]*)\}/g, '$1')
     .replace(/\{([^{}]*)\}/g, '$1')
     .replace(/\uE000/g, '{')
