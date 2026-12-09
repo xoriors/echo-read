@@ -101,4 +101,22 @@ export const arxivLinks = {
    */
   section: (paper: ArxivId, sectionId: string): string =>
     `https://arxiv.org/html/${versionedId(paper)}#${encodeURIComponent(sectionId)}`,
+  /**
+   * A file the HTML rendering refers to, such as a figure's image, or null
+   * for anything that is not on arxiv.org over https.
+   *
+   * LaTeXML writes `2512.24601v3/figures/x.png`, relative to `/html/`, and
+   * older renderings write a bare `x1.png`, relative to the paper's own folder.
+   */
+  asset: (paper: ArxivId, src: string): string | null => {
+    try {
+      const base = /^[\w.-]+\.[a-z0-9]+$/i.test(src)
+        ? `https://arxiv.org/html/${versionedId(paper)}/`
+        : 'https://arxiv.org/html/';
+      const url = new URL(src, base);
+      return url.protocol === 'https:' && url.hostname === 'arxiv.org' ? url.href : null;
+    } catch {
+      return null;
+    }
+  },
 };

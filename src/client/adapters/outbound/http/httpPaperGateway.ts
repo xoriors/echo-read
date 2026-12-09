@@ -5,11 +5,13 @@ import {
   type BriefPaperResponse,
   type DiscoverPapersRequest,
   type DiscoverPapersResponse,
+  type PaperFiguresRequest,
+  type PaperFiguresResponse,
   type ReadingListAddRequest,
   type ReadingListPaperRequest,
   type ReadingListResponse,
 } from '../../../../shared/contracts/api';
-import type { PaperBrief } from '../../../../shared/domain/paperBrief';
+import type { PaperBrief, PaperFigure } from '../../../../shared/domain/paperBrief';
 import type { PaperChatTurn } from '../../../../shared/domain/paperChat';
 import type { DiscoveryRequest, DiscoveryResult, ReadingListItem } from '../../../../shared/domain/paperDiscovery';
 import type { PaperGateway } from '../../../application/ports/paperGateway';
@@ -71,5 +73,11 @@ export class HttpPaperGateway implements PaperGateway {
 
   async ask(request: AskPaperRequest): Promise<PaperChatTurn> {
     return (await this.api.post<AskPaperResponse>(API_ROUTES.askPaper, request, ASK_RETRY_POLICY)).answer;
+  }
+
+  async figures(paper: string): Promise<PaperFigure[]> {
+    return (
+      await this.api.post<PaperFiguresResponse>(API_ROUTES.paperFigures, { paper } satisfies PaperFiguresRequest, LIST_RETRY_POLICY)
+    ).figures;
   }
 }

@@ -19,11 +19,26 @@ export interface ParsedSection {
   text: string;
 }
 
+export interface ParsedFigure {
+  id: string;
+  kind: 'figure' | 'table' | 'algorithm';
+  /** `Figure 3`, `Table 1`; empty when unnumbered. */
+  label: string;
+  caption: string;
+  /** The innermost outline section it sits in. */
+  sectionId: string | null;
+  /** `src` (or an SVG object's `data`) as written, in order; resolved by the caller. */
+  sources: string[];
+  rows: string[][];
+  lines: string[];
+}
+
 export interface ParsedPaperHtml {
   title: string;
   authors: string[];
   abstract: string;
   sections: ParsedSection[];
+  figures: ParsedFigure[];
   codeUrl: string | null;
 }
 
@@ -47,12 +62,16 @@ export function parseArxivHtml(html: string): ParsedPaperHtml {
     authors: authorsOf(body),
     abstract: abstractOf(body),
     sections: sectionsOf(body),
+    figures: figuresOf(body),
     codeUrl: codeUrlOf(body),
   };
 }
 
-function sectionsOf(body: string): ParsedSection[] {
-  const boundaries: Array<{ index: number; id: string | null; level: number }> = [];
+type Boundary = { index: number; id: string | null; level: number };
+
+/** Where each outline section starts; a skipped section (the bibliography) has no id. */
+function boundariesOf(body: string): Boundary[] {
+  const boundaries: Boundary[] = [];
 
   for (const match of body.matchAll(SECTION_TAG)) {
     const attributes = match[1];
@@ -67,6 +86,11 @@ function sectionsOf(body: string): ParsedSection[] {
     const level = classes.map((name) => SECTION_CLASSES[name]).find((value) => value !== undefined);
     if (level !== undefined && id) boundaries.push({ index: match.index!, id, level });
   }
+  return boundaries;
+}
+
+function sectionsOf(body: string): ParsedSection[] {
+  const boundaries = boundariesOf(body);
 
   // Everything after the article proper (footer, feedback widgets) is not text.
   const articleEnd = indexOrEnd(body, /<\/article>/i);
@@ -88,6 +112,162 @@ function sectionsOf(body: string): ParsedSection[] {
   });
 
   return sections;
+}
+
+/** Past this, a table is a data dump rather than something to look at. */
+const MAX_TABLE_ROWS = 80;
+const MAX_TABLE_COLUMNS = 24;
+const MAX_FIGURES = 120;
+
+interface FigureNode {
+  start: number;
+  /** Index of the closing tag. */
+  end: number;
+  attributes: string;
+  contentStart: number;
+  children: FigureNode[];
+}
+
+/**
+ * The paper's figures, tables and algorithms, each with its caption.
+ *
+ * LaTeXML nests floats: a captioned figure may hold captioned panels ("(a)",
+ * "(b)"), and an uncaptioned wrapper may hold two captioned algorithms. The
+ * outermost element that has a caption of its own is the unit a reader means
+ * by "Figure 3"; an uncaptioned wrapper is looked through.
+ */
+function figuresOf(body: string): ParsedFigure[] {
+  const articleEnd = indexOrEnd(body, /<\/article>/i);
+  const boundaries = boundariesOf(body);
+  const figures: ParsedFigure[] = [];
+
+  const visit = (node: FigureNode): void => {
+    if (figures.length >= MAX_FIGURES || node.start > articleEnd) return;
+    const content = body.slice(node.contentStart, node.end);
+    const own = withoutChildren(body, node);
+    const caption = /<figcaption\b[^>]*>([\s\S]*?)<\/figcaption>/i.exec(own)?.[1];
+    if (caption === undefined) {
+      node.children.forEach(visit);
+      return;
+    }
+
+    const id = attributeOf(node.attributes, 'id');
+    if (!id) return;
+    const classes = attributeOf(node.attributes, 'class') ?? '';
+    const tag = /<span\b[^>]*class="[^"]*ltx_tag[^"]*"[^>]*>([\s\S]*?)<\/span>\s*(?:<\/span>\s*)?/i.exec(caption);
+    let label = tag ? displayText(tag[0]).replace(/[:.\s]+$/, '') : '';
+    let captionText = displayText(tag ? caption.replace(tag[0], '') : caption).replace(/^[:.\s]+/, '');
+    if (!label) {
+      // Some renderings print the label as plain caption text.
+      const printed = /^((?:Figure|Fig\.|Table|Algorithm)\s*[A-Z]?\d+[a-z]?)\s*[:.]?\s*/i.exec(captionText);
+      if (printed) {
+        label = printed[1];
+        captionText = captionText.slice(printed[0].length);
+      }
+    }
+    const kind = /^table\b/i.test(label) || (!label && /\bltx_table\b/.test(classes))
+      ? 'table'
+      : /^algorithm\b/i.test(label) || /\bltx_algorithm\b/.test(classes)
+        ? 'algorithm'
+        : 'figure';
+
+    const sources = [...content.matchAll(/<(?:img\b[^>]*\bsrc|object\b[^>]*\bdata)="([^"]+)"/gi)].map((match) => decodeEntities(match[1]));
+    figures.push({
+      id,
+      kind,
+      label,
+      caption: captionText,
+      sectionId: sectionAt(boundaries, node.start),
+      sources: [...new Set(sources)],
+      rows: kind === 'table' ? tableRowsOf(content) : [],
+      lines: kind === 'algorithm' ? algorithmLinesOf(content) : [],
+    });
+  };
+
+  figureTreeOf(body).forEach(visit);
+  return figures;
+}
+
+/** Every `<figure>` with its nested ones, by matching open and close tags. */
+function figureTreeOf(body: string): FigureNode[] {
+  const roots: FigureNode[] = [];
+  const open: FigureNode[] = [];
+  for (const match of body.matchAll(/<(\/?)figure\b([^>]*)>/gi)) {
+    if (!match[1]) {
+      const node: FigureNode = { start: match.index!, end: body.length, attributes: match[2], contentStart: match.index! + match[0].length, children: [] };
+      (open.at(-1)?.children ?? roots).push(node);
+      open.push(node);
+    } else {
+      const node = open.pop();
+      if (node) node.end = match.index!;
+    }
+  }
+  return roots;
+}
+
+/** A figure's own markup, with its nested figures cut out. */
+function withoutChildren(body: string, node: FigureNode): string {
+  let own = '';
+  let cursor = node.contentStart;
+  for (const child of node.children) {
+    own += body.slice(cursor, child.start);
+    cursor = child.end;
+  }
+  return own + body.slice(cursor, node.end);
+}
+
+function sectionAt(boundaries: Boundary[], index: number): string | null {
+  let current: Boundary | undefined;
+  for (const boundary of boundaries) {
+    if (boundary.index > index) break;
+    current = boundary;
+  }
+  return current?.id ?? null;
+}
+
+function tableRowsOf(content: string): string[][] {
+  return [...content.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)]
+    .slice(0, MAX_TABLE_ROWS)
+    .map((row) => [...row[1].matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)].slice(0, MAX_TABLE_COLUMNS).map((cell) => displayText(cell[1]).replace(/\s+/g, ' ')))
+    .filter((cells) => cells.some((cell) => cell.length > 0));
+}
+
+function algorithmLinesOf(content: string): string[] {
+  const lines = [...content.matchAll(/<div\b[^>]*class="[^"]*ltx_listingline[^"]*"[^>]*>([\s\S]*?)<\/div>/gi)].map((line) =>
+    displayText(line[1]).replace(/\s+/g, ' '),
+  );
+  if (lines.length > 0) return lines.filter(Boolean);
+  return displayText(content.replace(/<figcaption\b[\s\S]*?<\/figcaption>/i, '')).split('\n').filter(Boolean);
+}
+
+/** Text for a person to read: like {@link textOf}, but maths as symbols where it can be. */
+function displayText(fragment: string): string {
+  return textOf(fragment, prettyTex);
+}
+
+const TEX_SYMBOLS: Record<string, string> = {
+  pm: '±', times: '×', cdot: '·', approx: '≈', sim: '∼', leq: '≤', le: '≤', geq: '≥', ge: '≥', neq: '≠',
+  rightarrow: '→', to: '→', leftarrow: '←', gets: '←', Rightarrow: '⇒', infty: '∞', in: '∈', mid: '|', parallel: '∥',
+  alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', epsilon: 'ε', theta: 'θ', lambda: 'λ', mu: 'μ', pi: 'π', sigma: 'σ', tau: 'τ', phi: 'φ', omega: 'ω',
+  Delta: 'Δ', Sigma: 'Σ', Omega: 'Ω', ldots: '…', dots: '…', cdots: '⋯', '%': '%', '&': '&', '_': '_', '#': '#',
+};
+
+/** `2^{13}` → `2^13`, `\mathcal{M}` → `M`, `\pm` → `±`: readable, not typeset. */
+export function prettyTex(tex: string): string {
+  return tex
+    .replace(/\\color\s*(?:\[[^\]]*\])?\s*\{[^{}]*\}/g, '')
+    // Escaped braces are text, not grouping: set them aside while groups are unwrapped.
+    .replace(/\\\{/g, '\uE000')
+    .replace(/\\\}/g, '\uE001')
+    .replace(/\\[,;:!]/g, ' ')
+    .replace(/\\(?:mathcal|mathbf|mathrm|mathit|mathsf|mathtt|mathbb|text|textbf|textit|texttt|operatorname|boldsymbol)\s*\{([^{}]*)\}/g, '$1')
+    .replace(/\\([a-zA-Z]+|[%&_#])/g, (whole, name: string) => TEX_SYMBOLS[name] ?? (/^(?:left|right|big|Big|bigl|bigr|displaystyle|,|;|!|quad|qquad)$/.test(name) ? '' : whole))
+    .replace(/\{([^{}]*)\}/g, '$1')
+    .replace(/\{([^{}]*)\}/g, '$1')
+    .replace(/\uE000/g, '{')
+    .replace(/\uE001/g, '}')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 function authorsOf(body: string): string[] {
@@ -161,12 +341,12 @@ function stripNoise(html: string): string {
  * cells separated by " | ": results often live only in a table, and a model
  * that cannot see them cannot report them.
  */
-export function textOf(fragment: string): string {
+export function textOf(fragment: string, mathAs: (tex: string) => string = (tex) => tex): string {
   return decodeEntities(
     fragment
       .replace(/<math\b([^>]*)>[\s\S]*?<\/math>/gi, (_, attributes: string) => {
         const tex = attributeOf(attributes, 'alttext');
-        return tex ? ` ${decodeEntities(tex)} ` : ' ';
+        return tex ? ` ${mathAs(decodeEntities(tex))} ` : ' ';
       })
       .replace(/<\/t[dh]>/gi, ' | ')
       .replace(/<img\b[^>]*>/gi, ' ')

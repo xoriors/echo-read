@@ -14,6 +14,7 @@ import { ToolbarButton } from './controls';
 import { HighlightedText } from './HighlightedText';
 import { CitationLink, Citations } from './papers/citations';
 import { PaperChat } from './papers/PaperChat';
+import { PaperFigures } from './papers/PaperFigures';
 import { BookmarkIcon, DownloadIcon, LinkIcon, LoaderIcon, PlayIcon } from './icons';
 
 /**
@@ -132,6 +133,8 @@ export function PaperPanel({
           {brief.summary}
         </p>
       </Layer>
+
+      <PaperFigures brief={brief} />
 
       {TAKEAWAY_GROUPS.some((group) => brief[group].length > 0) && (
         <Layer title="Takeaways" layer="takeaways" loadedLayer={loadedLayer} preparing={preparing} onListen={onListen}>

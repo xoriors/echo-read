@@ -60,6 +60,40 @@ export interface KeyTerm {
   sectionId: string | null;
 }
 
+/** What kind of visual a figure is, as the paper labels it. */
+export type PaperFigureKind = 'figure' | 'table' | 'algorithm';
+
+/**
+ * A figure, table or algorithm from the paper, with its caption.
+ *
+ * Images are the paper's own files on arxiv.org. Tables and algorithms are
+ * carried as text, so they can be shown, searched and read without the paper.
+ */
+export interface PaperFigure {
+  /** The anchor in the HTML rendering, e.g. `S4.F3` or `S4.T1`. */
+  id: string;
+  kind: PaperFigureKind;
+  /** As printed: `Figure 3`, `Table 1`, `Algorithm 1`. Empty when unnumbered. */
+  label: string;
+  caption: string;
+  /** The section it sits in, when that section is in the outline. */
+  sectionId: string | null;
+  /** Deep link to the figure in the paper. */
+  url: string;
+  /** Image URLs on arxiv.org, in the paper's order (a figure may have several panels). */
+  images: string[];
+  /** A table's cells, row by row; empty for anything else. */
+  rows: string[][];
+  /** An algorithm's lines; empty for anything else. */
+  lines: string[];
+}
+
+export const FIGURE_KIND_LABEL: Record<PaperFigureKind, string> = {
+  figure: 'Figures',
+  table: 'Tables',
+  algorithm: 'Algorithms',
+};
+
 export interface PaperBrief {
   paper: PaperMetadata;
   /** The paper's outline, in reading order. Empty for a PDF-only paper. */
@@ -75,6 +109,11 @@ export interface PaperBrief {
   limitations: BriefPoint[];
   openQuestions: BriefPoint[];
   keyTerms: KeyTerm[];
+  /**
+   * The paper's figures, tables and algorithms, in reading order. Empty for a
+   * PDF-only paper; absent on briefs written before figures were collected.
+   */
+  figures?: PaperFigure[];
   /** How the paper was read: its HTML outline, or the PDF as a fallback. */
   readFrom: 'html' | 'pdf';
   /** Section citations the model made up and that were removed. */
@@ -228,6 +267,17 @@ export function briefToMarkdown(brief: PaperBrief): string {
       lines.push(section ? `### [${sectionLabel(section)}](${section.url})` : `### ${note.heading}`, '');
       lines.push(...note.points.map((point) => `- ${point}`), '');
     }
+  }
+
+  const figures = brief.figures ?? [];
+  if (figures.length > 0) {
+    lines.push('## Figures and tables', '');
+    for (const figure of figures) {
+      const name = figure.label || 'Unnumbered';
+      lines.push(`- **[${name}](${figure.url})**: ${figure.caption.replace(/\s+/g, ' ')}`);
+      lines.push(...figure.images.map((image, index) => `  ![${name}${figure.images.length > 1 ? ` (${index + 1})` : ''}](${image})`));
+    }
+    lines.push('');
   }
 
   if (brief.keyTerms.length > 0) {
