@@ -74,15 +74,16 @@ const DEFAULT_PREFERENCES: ReadingPreferences = {
   sleepTimerMinutes: 0,
 };
 
+/** What of an open paper the player holds, and the exact script it was given. */
+type HeldPaper =
+  | { kind: 'layer'; layer: BriefLayer; script: string }
+  | { kind: 'answer'; turn: PaperChatTurn; script: string };
+
 /**
  * The driving adapter: it wires user gestures to use cases and renders the
  * resulting state. Every decision it makes is about presentation — retrieving,
  * chunking, synthesising and remembering all happen behind ports.
  */
-/** What of an open paper the player holds, and the exact script it was given. */
-type HeldPaper =
-  | { kind: 'layer'; layer: BriefLayer; script: string }
-  | { kind: 'answer'; turn: PaperChatTurn; script: string };
 
 export default function App(): React.JSX.Element {
   const { loadContent, player, library: libraryService, study, cardSpeaker, voices } = useContainer();

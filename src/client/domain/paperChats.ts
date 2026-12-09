@@ -1,6 +1,6 @@
 import type { PaperBrief } from '../../shared/domain/paperBrief';
 import { versionedId } from '../../shared/domain/arxiv';
-import type { PaperChatTurn } from '../../shared/domain/paperChat';
+import { isPaperChatAction, type PaperChatTurn, type PaperDiagram } from '../../shared/domain/paperChat';
 
 /**
  * Conversations with papers, kept per paper version.
@@ -50,14 +50,36 @@ export function parsePaperChats(raw: unknown): PaperChats {
   const entries = Object.entries(byPaper as Record<string, unknown>).flatMap(([key, value]) => {
     const record = value as { turns?: unknown; updatedAt?: unknown } | null;
     if (!Array.isArray(record?.turns) || typeof record.updatedAt !== 'string') return [];
-    const turns = record.turns.filter(
-      (turn): turn is PaperChatTurn =>
-        !!turn &&
-        typeof turn === 'object' &&
-        ((turn as PaperChatTurn).role === 'user' || (turn as PaperChatTurn).role === 'assistant') &&
-        typeof (turn as PaperChatTurn).text === 'string',
-    );
+    const turns = record.turns.flatMap((turn): PaperChatTurn[] => {
+      const clean = turnOf(turn);
+      return clean ? [clean] : [];
+    });
     return turns.length > 0 ? [[key, { turns, updatedAt: record.updatedAt }] as const] : [];
   });
   return { byPaper: Object.fromEntries(entries) };
+}
+
+/**
+ * One stored turn, with every optional field the page dereferences checked:
+ * an action this version does not know, follow-ups that are not a list or a
+ * diagram without source would otherwise throw while rendering the chat.
+ */
+function turnOf(raw: unknown): PaperChatTurn | null {
+  const turn = raw as Partial<Record<keyof PaperChatTurn, unknown>> | null;
+  if (!turn || typeof turn !== 'object') return null;
+  if ((turn.role !== 'user' && turn.role !== 'assistant') || typeof turn.text !== 'string') return null;
+
+  const diagram = turn.diagram as Partial<PaperDiagram> | null | undefined;
+  const followUps = Array.isArray(turn.followUps) ? turn.followUps.filter((item): item is string => typeof item === 'string') : [];
+  return {
+    role: turn.role,
+    text: turn.text,
+    ...(isPaperChatAction(turn.action) ? { action: turn.action } : {}),
+    ...(diagram && typeof diagram.title === 'string' && typeof diagram.mermaid === 'string'
+      ? { diagram: { title: diagram.title, mermaid: diagram.mermaid } }
+      : {}),
+    ...(turn.deep === true ? { deep: true } : {}),
+    ...(followUps.length > 0 ? { followUps } : {}),
+    at: typeof turn.at === 'string' ? turn.at : '',
+  };
 }

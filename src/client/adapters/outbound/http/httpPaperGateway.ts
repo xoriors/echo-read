@@ -23,6 +23,14 @@ const LIST_RETRY_POLICY: RetryPolicy = {
   backoffStepMs: 1_000,
 };
 
+/**
+ * A question is one model call, and "Think harder" is the most expensive one
+ * the app makes; the server already walks its own model chain. One more try
+ * covers a dropped connection or a garbled answer, where five would ask the
+ * same question five times while the reader waits.
+ */
+const ASK_RETRY_POLICY: RetryPolicy = { ...CONTENT_RETRY_POLICY, attempts: 2 };
+
 export class HttpPaperGateway implements PaperGateway {
   constructor(private readonly api: ApiClient) {}
 
@@ -62,6 +70,6 @@ export class HttpPaperGateway implements PaperGateway {
   }
 
   async ask(request: AskPaperRequest): Promise<PaperChatTurn> {
-    return (await this.api.post<AskPaperResponse>(API_ROUTES.askPaper, request, CONTENT_RETRY_POLICY)).answer;
+    return (await this.api.post<AskPaperResponse>(API_ROUTES.askPaper, request, ASK_RETRY_POLICY)).answer;
   }
 }

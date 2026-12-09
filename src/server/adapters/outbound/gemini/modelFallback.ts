@@ -54,7 +54,13 @@ function isWorthRetrying(error: AppError): error is RateLimitedError {
  * chain can rot without any config change on our side.
  */
 function isModelUnusable(error: AppError): boolean {
-  return error.status === 404;
+  // 415: the model answered in a format this app cannot use (see the speech
+  // synthesizer); every retry would answer the same.
+  if (error.status === 404 || error.status === 415) return true;
+  // A quota of zero is not pressure that passes: the model is not available
+  // on this key at all (a paid-only model on a free key). Waiting out its
+  // retry hint twice would only delay the next model by a quarter of a minute.
+  return error instanceof RateLimitedError && /\blimit:\s*0\b/i.test(error.message);
 }
 
 /** Prefer the provider's own hint, but never wait longer than the ceiling. */

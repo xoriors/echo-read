@@ -22,6 +22,11 @@ export function normalizeSpeechAudio(base64Audio: string, mimeType: string | und
   // The common case, raw PCM already at the target rate, passes through
   // without decoding the clip: 16 base64 characters hold the 12-byte header.
   const wav = isWav(Buffer.from(base64Audio.slice(0, 16), 'base64'));
+  // Headerless audio is only trusted as PCM when it says so (or says nothing,
+  // as the older models may): MP3 or Ogg played as samples is loud noise.
+  if (!wav && mimeType && !RAW_PCM_MIME.test(mimeType)) {
+    throw new UnsupportedSpeechAudioError(`Unsupported speech audio type: ${mimeType}.`);
+  }
   const rawRate = rateFromMimeType(mimeType);
   if (!wav && rawRate === TARGET_SAMPLE_RATE) return base64Audio;
 
@@ -30,6 +35,9 @@ export function normalizeSpeechAudio(base64Audio: string, mimeType: string | und
   const resampled = resample(audio.samples, audio.sampleRate, TARGET_SAMPLE_RATE);
   return Buffer.from(resampled.buffer, resampled.byteOffset, resampled.byteLength).toString('base64');
 }
+
+/** MIME types that mean headerless 16-bit PCM. */
+const RAW_PCM_MIME = /^audio\/(?:l16|pcm)\b/i;
 
 function isWav(bytes: Buffer): boolean {
   return bytes.length >= 12 && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WAVE';
@@ -63,6 +71,11 @@ export function readWav(bytes: Buffer): PcmAudio {
     const size = id === 'data' && (declared === 0 || start + declared > bytes.length) ? bytes.length - start : declared;
 
     if (id === 'fmt ') {
+      // A short or cut-off format chunk would otherwise throw a RangeError
+      // that escapes as a bare 500 instead of an unsupported-audio answer.
+      if (declared < 16 || start + 16 > bytes.length) {
+        throw new UnsupportedSpeechAudioError('WAV audio has a truncated format chunk.');
+      }
       format = {
         audioFormat: bytes.readUInt16LE(start),
         channels: bytes.readUInt16LE(start + 2),
@@ -72,7 +85,12 @@ export function readWav(bytes: Buffer): PcmAudio {
     } else if (id === 'data') {
       if (!format) throw new UnsupportedSpeechAudioError('WAV audio has no format chunk before its data.');
       // 1 is integer PCM; 0xFFFE (extensible) carries PCM in practice for these models.
-      if ((format.audioFormat !== 1 && format.audioFormat !== 0xfffe) || format.bitsPerSample !== 16) {
+      if (
+        (format.audioFormat !== 1 && format.audioFormat !== 0xfffe) ||
+        format.bitsPerSample !== 16 ||
+        format.channels < 1 ||
+        format.sampleRate < 1
+      ) {
         throw new UnsupportedSpeechAudioError(
           `Unsupported WAV audio: format ${format.audioFormat}, ${format.bitsPerSample}-bit.`,
         );

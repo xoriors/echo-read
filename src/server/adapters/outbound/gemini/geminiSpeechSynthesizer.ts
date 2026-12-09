@@ -49,7 +49,10 @@ export class GeminiSpeechSynthesizer implements SpeechSynthesizer {
         } catch (error) {
           if (!(error instanceof UnsupportedSpeechAudioError)) throw error;
           this.logger.warn('Speech audio in an unsupported format', { model, mimeType: inline.mimeType, reason: error.message });
-          throw new UpstreamError('The speech model returned audio in a format this app cannot play.');
+          // 415 tells the fallback this model is no use here, so the next one
+          // is tried; from the last, the browser is told at once rather than
+          // retrying an answer that will never change.
+          throw new UpstreamError('The speech model returned audio in a format this app cannot play.', 415);
         }
 
         renderedBy = model;

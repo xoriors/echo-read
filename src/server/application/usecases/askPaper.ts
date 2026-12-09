@@ -127,6 +127,11 @@ export class AskPaperUseCase {
     }
 
     const loaded = await this.fetch(paper);
+    // Only a paper read from its HTML is kept. Falling back to the PDF may
+    // mean arXiv refused the HTML for a moment, and remembering that would
+    // answer without citations for an hour after arXiv recovers. The PDF
+    // itself is still cached by the paper source.
+    if (!loaded.sectionedText) return loaded;
     this.cache.delete(key);
     this.cache.set(key, loaded);
     while (this.cache.size > CACHE_SIZE) this.cache.delete(this.cache.keys().next().value as string);

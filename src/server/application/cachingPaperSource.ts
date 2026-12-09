@@ -28,10 +28,15 @@ class ExpiringCache<T> {
 
     const value = load();
     this.entries.set(key, { value, at: this.now() });
-    // A failure is not remembered: the next ask tries arXiv again.
-    value.catch(() => {
+    // Only a real answer is remembered. A failure is not, and neither is a
+    // null: the arXiv adapter answers null for a 5xx or a rate limit as well
+    // as for "no such thing", so a passing refusal must not stick for an hour.
+    const forget = (): void => {
       if (this.entries.get(key)?.value === value) this.entries.delete(key);
-    });
+    };
+    value.then((result) => {
+      if (result === null) forget();
+    }, forget);
     while (this.entries.size > this.size) this.entries.delete(this.entries.keys().next().value as string);
     return value;
   }

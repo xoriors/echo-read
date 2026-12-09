@@ -66,14 +66,19 @@ export function usePaperChat(brief: PaperBrief): PaperChatState {
 
       try {
         const answer = await papers.ask({ paper: forKey, question: text, action, history, deep });
-        save(forKey, [...withQuestion, answer]);
+        // Added to the conversation as it stands now, not as it stood when the
+        // question went out: it may have been cleared, or grown in the
+        // meantime after the reader left this paper and came back.
+        const latest = chatFor(paperChats.read(), forKey);
+        const stillAsked = latest.some((turn) => turn.role === 'user' && turn.at === asked.at && turn.text === asked.text);
+        if (stillAsked) save(forKey, [...latest, answer]);
       } catch (failure) {
         if (current.current === forKey) setError(messageOf(failure, 'The question could not be answered.'));
       } finally {
         if (current.current === forKey) setPending(false);
       }
     },
-    [key, papers, pending, save, turns],
+    [key, paperChats, papers, pending, save, turns],
   );
 
   const clear = useCallback(() => save(key, []), [key, save]);
