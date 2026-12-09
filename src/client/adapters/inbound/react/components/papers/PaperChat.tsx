@@ -57,13 +57,20 @@ export const PaperChat = memo(function PaperChat({ brief, listeningTo, preparing
   const endRef = useRef<HTMLDivElement>(null);
   const followUps = lastAnswerOf(turns)?.followUps ?? [];
 
+  // Follows the conversation only as it moves: when a question goes out and
+  // when its answer lands. Opening a paper with a saved conversation must not
+  // carry the reader past the whole brief to the bottom of the chat.
+  const wasPending = useRef(pending);
   useEffect(() => {
-    if (pending || turns.length > 0) endRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-  }, [pending, turns.length]);
+    if (pending !== wasPending.current) endRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    wasPending.current = pending;
+  }, [pending]);
 
   const submit = (event: FormEvent): void => {
     event.preventDefault();
-    if (!draft.trim()) return;
+    // While an answer is on its way the question stays in the box, rather
+    // than being cleared by an ask that would be refused.
+    if (!draft.trim() || pending) return;
     void ask(draft, undefined, deep);
     setDraft('');
   };
@@ -73,7 +80,12 @@ export const PaperChat = memo(function PaperChat({ brief, listeningTo, preparing
       <div className="flex items-center justify-between gap-3 mb-3">
         <h3 className="text-2xl font-bold text-fg">Ask about this paper</h3>
         {turns.length > 0 && (
-          <button type="button" onClick={clear} className="text-sm text-muted hover:text-fg underline-offset-2 hover:underline">
+          <button
+            type="button"
+            onClick={clear}
+            disabled={pending}
+            className="text-sm text-muted hover:text-fg underline-offset-2 hover:underline disabled:opacity-50 disabled:cursor-not-allowed disabled:no-underline"
+          >
             Clear conversation
           </button>
         )}

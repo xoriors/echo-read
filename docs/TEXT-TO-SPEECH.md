@@ -210,7 +210,7 @@ text to Gemini too. Making TTS local would make *one of five* paths local. See
 | Narrator changes between parts | Model fallback part-way through a document | `preferredModel` pins later parts to the first's model |
 | `429 … free_tier_requests, limit: 20` | Free-tier quota exhausted | Model fallback, then a real error |
 | Silence, no error | *(fixed)* a batch failure swallowed | `buildStudyPack` now throws |
-| Wrong pitch/speed | Sample-rate mismatch | `NARRATION_SAMPLE_RATE` must equal `GEMINI_TTS_SAMPLE_RATE` |
+| Wrong pitch/speed | Sample-rate mismatch | `NARRATION_SAMPLE_RATE` must equal `TARGET_SAMPLE_RATE` in `speechAudio.ts` |
 
 The free tier is the practical ceiling (it was **20 requests** a day for
 `gemini-2.5-flash-preview-tts`; check the current limit for the 3.8 models). The first three parts of a document are short

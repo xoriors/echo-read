@@ -52,7 +52,7 @@ the environment, so CI and hosting platforms can inject them without a file.
 | `GEMINI_<JOB>_MODELS` | no | Comma-separated model chain for one job: `READING`, `BRIEF`, `RANKING`, `STUDY`, `CHAT` or `DEEP`. Defaults are in `src/server/adapters/outbound/gemini/geminiModels.ts` |
 | `GEMINI_TEXT_MODELS` | no | One chain for every text job that has no job-specific override |
 | `GEMINI_TTS_MODELS` | no | Model chain for narration |
-| `GEMINI_DEEP_MODELS` | no | The `DEEP` job: "Think harder" in the paper chat, at high effort (default `gemini-4-argon`, then the chat chain; Argon needs billing on the key) |
+| `GEMINI_DEEP_MODELS` | no | The `DEEP` job: "Think harder" in the paper chat, at high effort (default `gemini-4-argon`, then Hydrogen and the 3.x Flash chain; Argon needs billing on the key; like every job, it falls back to `GEMINI_TEXT_MODELS` when that is set) |
 | `BROWSERLESS_API_KEY` | no | Remote-browser fallback for pages that need JavaScript to render |
 | `PORT` | no | Defaults to `3000` |
 

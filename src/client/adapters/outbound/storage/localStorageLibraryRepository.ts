@@ -51,10 +51,6 @@ export class LocalStorageLibraryRepository implements LibraryRepository {
   }
 }
 
-/**
- * `localStorage` throws on access in some privacy modes rather than being
- * absent, so it is probed once here instead of at every call site.
- */
 /** Anything that is not a well-formed entry is dropped, not repaired. */
 function entriesOf(parsed: unknown, field: 'history' | 'readLater'): LibraryEntry[] {
   const list: unknown = (parsed as Record<string, unknown> | null)?.[field];

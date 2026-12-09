@@ -50,11 +50,18 @@ export const MAX_QUESTION_CHARACTERS = 2_000;
 /** How many earlier turns are sent with a question, newest kept. */
 export const MAX_CHAT_HISTORY_TURNS = 12;
 
-/** Inline citation marker: `[S3]`, `[S3.SS2]`, `[A1]`, `[S3.SS2.SSS1]`; several may share brackets, comma-separated. */
-export const CITATION_PATTERN = /\[((?:[SA]\d+(?:\.S{1,3}\d+)*)(?:\s*,\s*[SA]\d+(?:\.S{1,3}\d+)*)*)\]/g;
+/**
+ * Inline citation marker: `[S3]`, `[S3.SS2]`, `[A1]`, `[S3.SS2.SSS1]`; several may share brackets, comma-separated.
+ * LaTeXML numbers unnumbered headings with an `x` (`[Sx1]` for Acknowledgements
+ * or Limitations, `[S2.SSx1]`), and those are cited like any other section.
+ */
+export const CITATION_PATTERN = /\[((?:[SA]x?\d+(?:\.S{1,3}x?\d+)*)(?:\s*,\s*[SA]x?\d+(?:\.S{1,3}x?\d+)*)*)\]/g;
 
 /** A citation with the space before it, so a removed one takes its space along. */
 const CITATION_WITH_SPACE = new RegExp(String.raw`\s?` + CITATION_PATTERN.source, 'g');
+
+/** Horizontal whitespace, which a removed marker may take along; a line break it must leave. */
+const HORIZONTAL_SPACE = /^[^\S\r\n]$/;
 
 /** The question as asked, or the one-tap action's own wording. */
 export function questionFor(question: string, action: PaperChatAction | undefined): string {
@@ -81,8 +88,12 @@ export function keepKnownCitations(text: string, known: ReadonlySet<string>): { 
     const all = ids.split(',').map((id) => id.trim());
     const kept = all.filter((id) => known.has(id));
     dropped += all.length - kept.length;
-    if (kept.length === 0) return '';
-    return `${marker.startsWith(' ') ? ' ' : ''}[${kept.join(', ')}]`;
+    // The character matched before the bracket: kept as it was, unless the
+    // marker goes and it is only a space. A newline before a citation is
+    // structure (a paragraph break) and survives either way.
+    const lead = marker.startsWith('[') ? '' : marker[0];
+    if (kept.length === 0) return HORIZONTAL_SPACE.test(lead) ? '' : lead;
+    return `${lead}[${kept.join(', ')}]`;
   });
   return { text: cleaned, dropped };
 }
