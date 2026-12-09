@@ -96,6 +96,8 @@ export function readWav(bytes: Buffer): PcmAudio {
         );
       }
       const usable = size - (size % (2 * format.channels));
+      // Nothing to play is a failed answer, so the next model gets its turn.
+      if (usable === 0) throw new UnsupportedSpeechAudioError('WAV audio has no complete sample frames.');
       const interleaved = int16View(bytes, start, usable);
       return { samples: toMono(interleaved, format.channels), sampleRate: format.sampleRate };
     }

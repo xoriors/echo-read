@@ -15,17 +15,16 @@ const NONE: PaperFiguresState = { figures: [], loading: false, error: null };
 
 /**
  * The open paper's figures, read from its HTML rendering. The component that
- * uses this is keyed by paper, so each paper starts from a fresh fetch. A
- * PDF-only paper has none.
+ * uses this is keyed by paper, so each paper starts from a fresh fetch. Asked
+ * even of a brief read from the PDF: that may have been a passing failure,
+ * and arXiv may have an HTML version now.
  */
 export function usePaperFigures(brief: PaperBrief): PaperFiguresState {
   const { papers } = useContainer();
-  const fromHtml = brief.readFrom === 'html';
   const key = chatKey(brief);
-  const [state, setState] = useState<PaperFiguresState>({ ...NONE, loading: fromHtml });
+  const [state, setState] = useState<PaperFiguresState>({ ...NONE, loading: true });
 
   useEffect(() => {
-    if (!fromHtml) return;
     let cancelled = false;
     papers
       .figures(key)
@@ -34,7 +33,7 @@ export function usePaperFigures(brief: PaperBrief): PaperFiguresState {
     return () => {
       cancelled = true;
     };
-  }, [fromHtml, key, papers]);
+  }, [key, papers]);
 
-  return fromHtml ? state : NONE;
+  return state;
 }

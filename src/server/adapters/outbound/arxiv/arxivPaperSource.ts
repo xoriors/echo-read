@@ -28,8 +28,10 @@ export class ArxivPaperSource implements PaperSource {
     const response = await this.get(arxivLinks.html(paper));
     if (response.status === 404) return null;
     if (!response.ok) {
+      // A rate limit or a 5xx is a passing failure, not "no HTML": callers
+      // that can read the PDF instead catch it; the figures gallery retries.
       this.logger.warn('arXiv HTML unavailable', { id: paper.id, status: response.status });
-      return null;
+      throw new UpstreamError(`arXiv refused the HTML (HTTP ${response.status}).`, 502);
     }
 
     const html = await response.text();

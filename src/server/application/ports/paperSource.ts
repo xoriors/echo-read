@@ -13,8 +13,8 @@ export interface PaperHtml {
  * Driven port: where papers come from.
  *
  * Each method answers `null` for "arXiv has no such thing" — a paper with no
- * HTML rendering is ordinary, not an error — and throws only when arXiv could
- * not be reached at all.
+ * HTML rendering is ordinary, not an error — and throws when arXiv could not
+ * be reached or refused for a passing reason (a rate limit, a 5xx).
  */
 export interface PaperSource {
   record(paper: ArxivId): Promise<ArxivRecord | null>;

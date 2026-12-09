@@ -7,6 +7,7 @@
  * an SVG `<object>`, and older renderings whose images sit beside the page.
  */
 import type { PaperSource } from '../src/server/application/ports/paperSource';
+import { CachingPaperSource } from '../src/server/application/cachingPaperSource';
 import { PaperFiguresUseCase, toPaperFigure } from '../src/server/application/usecases/paperFigures';
 import { parseArxivFigures, prettyTex } from '../src/server/domain/arxivHtml';
 import { arxivLinks } from '../src/shared/domain/arxiv';
@@ -154,6 +155,51 @@ check(
   check(ruled.kind === 'algorithm' && ruled.lines[0] === 'for i=1 to |V| do', `a ruled algorithm float is an algorithm (${ruled.kind}: ${ruled.lines[0]})`);
   check(JSON.stringify(sizes.rows) === JSON.stringify([['Graph', '|V|']]), `a cell ending in | keeps it (${JSON.stringify(sizes.rows)})`);
   check(noted.label === '', `a footnote's tag is not a float's label (${noted.label})`);
+
+  // Spans fill the grid; a figure after a closed subsection belongs to its parent.
+  const spanned = `<html><body><article class="ltx_document">
+<section id="S2" class="ltx_section"><h2 class="ltx_title">Results</h2>
+<section id="S2.SS1" class="ltx_subsection"><h3 class="ltx_title">Setup</h3><p>x</p></section>
+<figure id="S2.T1" class="ltx_table"><figcaption class="ltx_caption"><span class="ltx_tag ltx_tag_table">Table 1: </span>Spans.</figcaption><table>
+<tr><th>Model</th><th>Dataset</th><th>Acc</th></tr>
+<tr><td rowspan="2">Ours</td><td>Dev</td><td>90</td></tr>
+<tr><td>Test</td><td>85</td></tr>
+<tr><td colspan="2">Mean</td><td>87</td></tr></table></figure>
+</section></article></body></html>`;
+  const [grid] = parseArxivFigures(spanned);
+  check(
+    JSON.stringify(grid.rows) === JSON.stringify([['Model', 'Dataset', 'Acc'], ['Ours', 'Dev', '90'], ['Ours', 'Test', '85'], ['Mean', 'Mean', '87']]),
+    `rowspan and colspan keep values under their headers (${JSON.stringify(grid.rows)})`,
+  );
+  check(grid.sectionId === 'S2', `a figure after a closed subsection is in its parent (${grid.sectionId})`);
+
+  // A passing refusal from arXiv is an error the client can retry, not an empty gallery.
+  let refused = false;
+  try {
+    await new PaperFiguresUseCase({ ...source, html: async () => { throw new Error('arXiv refused the HTML (HTTP 503).'); } }).execute({ paper: '2512.24601' });
+  } catch {
+    refused = true;
+  }
+  check(refused, 'a refused HTML request fails the figures request');
+}
+
+{
+  // HTML asked by bare id is reused when asked again by the version served.
+  let fetches = 0;
+  const cached = new CachingPaperSource({
+    record: async () => null,
+    html: async () => {
+      fetches++;
+      return { html: '<article class="ltx_document"></article>', version: 2, url: 'https://arxiv.org/html/2512.00001v2' };
+    },
+    pdf: async () => null,
+  });
+  await cached.html({ id: '2512.00001', version: null });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await cached.html({ id: '2512.00001', version: 2 });
+  check(fetches === 1, `the page fetched by bare id serves its pinned version too (${fetches} fetches)`);
+  await cached.html({ id: '2512.00001', version: 1 });
+  check(fetches === 2, 'another pinned version is fetched on its own');
 }
 
 console.log(failures.length === 0 ? '\nDONE all passed' : `\nDONE ${failures.length} failed`);
