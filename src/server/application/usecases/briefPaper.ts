@@ -1,4 +1,4 @@
-import { arxivLinks, parseArxivId, type ArxivId } from '../../../shared/domain/arxiv';
+import { arxivLinks, parseArxivId, versionedId, type ArxivId } from '../../../shared/domain/arxiv';
 import { ContentUnavailableError, UpstreamError, ValidationError } from '../../../shared/domain/errors';
 import type {
   BriefPoint,
@@ -73,7 +73,7 @@ export class BriefPaperUseCase {
     };
 
     if (parsed && parsed.sections.length > 0) {
-      this.logger.info('Briefing paper from HTML', { id: versioned(paper), sections: parsed.sections.length });
+      this.logger.info('Briefing paper from HTML', { id: versionedId(paper), sections: parsed.sections.length });
       return this.fromHtml(paper, record, parsed);
     }
 
@@ -81,13 +81,13 @@ export class BriefPaperUseCase {
       // Without a record there is no telling whether the paper exists, and a
       // PDF fetch for an id arXiv never issued is just a slower 404.
       const pdf = await this.papers.pdf(paper);
-      if (!pdf) throw new ContentUnavailableError(`arXiv has no paper ${versioned(paper)}.`);
+      if (!pdf) throw new ContentUnavailableError(`arXiv has no paper ${versionedId(paper)}.`);
       return this.fromPdf(paper, null, pdf);
     }
 
-    this.logger.info('Briefing paper from PDF; no HTML rendering', { id: versioned(paper) });
+    this.logger.info('Briefing paper from PDF; no HTML rendering', { id: versionedId(paper) });
     const pdf = await this.papers.pdf(paper);
-    if (!pdf) throw new ContentUnavailableError(`arXiv has no readable copy of ${versioned(paper)}.`);
+    if (!pdf) throw new ContentUnavailableError(`arXiv has no readable copy of ${versionedId(paper)}.`);
     return this.fromPdf(paper, record, pdf);
   }
 
@@ -244,7 +244,8 @@ export function sectionedText(sections: readonly ParsedSection[]): string {
   return blocks.join('\n\n');
 }
 
-function metadataOf(
+/** What is known about a paper, preferring the record when it describes this version. */
+export function metadataOf(
   paper: ArxivId,
   record: ArxivRecord | null,
   parsed: ParsedPaperHtml | null,
@@ -257,7 +258,7 @@ function metadataOf(
   return {
     arxivId: paper.id,
     version: paper.version,
-    title: current?.title || parsed?.title || `arXiv:${versioned(paper)}`,
+    title: current?.title || parsed?.title || `arXiv:${versionedId(paper)}`,
     authors: current?.authors.length ? current.authors : (parsed?.authors ?? []),
     published: record?.published ?? null,
     abstract: current?.abstract || parsed?.abstract || '',
@@ -277,10 +278,6 @@ function outlineEntry(paper: ArxivId, section: ParsedSection): PaperSection {
     level: section.level,
     url: arxivLinks.section(paper, section.id),
   };
-}
-
-function versioned(paper: ArxivId): string {
-  return paper.version ? `${paper.id}v${paper.version}` : paper.id;
 }
 
 function text(value: unknown): string {

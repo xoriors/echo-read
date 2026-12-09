@@ -64,7 +64,7 @@ export interface AskPaperRequest {
   question: string;
   action?: PaperChatAction;
   /** Earlier turns, oldest first; the server keeps the newest few. */
-  history: Array<Pick<PaperChatTurn, 'role' | 'text'>>;
+  history: ReadonlyArray<Pick<PaperChatTurn, 'role' | 'text'>>;
   /** "Think harder": a stronger model chain at high reasoning effort. */
   deep?: boolean;
 }

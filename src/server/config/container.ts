@@ -4,6 +4,7 @@ import { HttpArticleFetcher } from '../adapters/outbound/article/httpArticleFetc
 import { JinaArticleFetcher } from '../adapters/outbound/article/jinaArticleFetcher';
 import { ArxivListingFeed } from '../adapters/outbound/arxiv/arxivListingFeed';
 import { ArxivPaperSource } from '../adapters/outbound/arxiv/arxivPaperSource';
+import { CachingPaperSource } from '../application/cachingPaperSource';
 import { HuggingFaceDailyFeed } from '../adapters/outbound/huggingface/huggingFaceDailyFeed';
 import { SqliteReadingListRepository } from '../adapters/outbound/sqlite/sqliteReadingListRepository';
 import { PaperBriefQueue } from '../application/paperBriefQueue';
@@ -12,12 +13,12 @@ import { DiscoverPapersUseCase } from '../application/usecases/discoverPapers';
 import { GeminiClientProvider } from '../adapters/outbound/gemini/geminiClient';
 import { GeminiContentAnalyzer } from '../adapters/outbound/gemini/geminiContentAnalyzer';
 import {
-  DEFAULT_DEEP_MODELS,
   DEFAULT_THINKING_BY_TASK,
+  DEFAULT_TTS_MODEL_CHAIN,
   textModelsFor,
   type TextTask,
 } from '../adapters/outbound/gemini/geminiModels';
-import { DEFAULT_TTS_MODELS, GeminiSpeechSynthesizer } from '../adapters/outbound/gemini/geminiSpeechSynthesizer';
+import { GeminiSpeechSynthesizer } from '../adapters/outbound/gemini/geminiSpeechSynthesizer';
 import { ConsoleLogger } from '../adapters/outbound/logging/consoleLogger';
 import { migrate } from '../adapters/outbound/sqlite/migrations';
 import { SqliteDatabaseProvider } from '../adapters/outbound/sqlite/sqliteDatabase';
@@ -102,19 +103,13 @@ export function createServerContainer(config: ServerConfig): ServerContainer {
   const readingAnalyzer = analyzerFor('reading');
   const briefAnalyzer = analyzerFor('brief');
   const rankingAnalyzer = analyzerFor('ranking');
-  const studyModels = textModelsFor('study', { byTask: config.geminiTaskModels, shared: config.geminiTextModels });
   const studyAnalyzer = analyzerFor('study');
   const chatAnalyzer = analyzerFor('chat');
-  const deepChatAnalyzer = new GeminiContentAnalyzer(
-    geminiClients,
-    logger,
-    config.geminiDeepModels.length > 0 ? config.geminiDeepModels : DEFAULT_DEEP_MODELS,
-    'high',
-  );
+  const deepChatAnalyzer = analyzerFor('deep');
   const synthesizer = new GeminiSpeechSynthesizer(
     geminiClients,
     logger,
-    config.geminiTtsModels.length > 0 ? config.geminiTtsModels : DEFAULT_TTS_MODELS,
+    config.geminiTtsModels.length > 0 ? config.geminiTtsModels : DEFAULT_TTS_MODEL_CHAIN,
   );
 
   // Cheapest first: reader proxy, then a plain GET, then a real browser.
@@ -130,7 +125,8 @@ export function createServerContainer(config: ServerConfig): ServerContainer {
   const studyRepository = new SqliteStudyRepository(database);
   const pushSender = new VapidPushSender(config.vapidPrivateKey, config.vapidSubject, logger);
 
-  const paperSource = new ArxivPaperSource(logger);
+  // One cache for every paper use case: a brief, then questions about it.
+  const paperSource = new CachingPaperSource(new ArxivPaperSource(logger));
   const briefPaper = new BriefPaperUseCase(paperSource, briefAnalyzer, logger);
   const askPaper = new AskPaperUseCase(paperSource, chatAnalyzer, logger, deepChatAnalyzer);
   const readingList = new SqliteReadingListRepository(database);
@@ -153,7 +149,7 @@ export function createServerContainer(config: ServerConfig): ServerContainer {
       sendReminders: new SendRemindersUseCase(studyRepository, pushSender, logger),
     },
     studyRepository,
-    studyModel: studyModels[0],
+    studyModel: studyAnalyzer.models[0],
     pushSender,
     readingList,
     briefQueue,

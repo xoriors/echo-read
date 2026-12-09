@@ -15,7 +15,7 @@ import type { ThinkingEffort } from '../../../application/ports/contentAnalyzer'
  * Checked against Google's model and deprecation pages on 2026-12-09.
  */
 
-export const TEXT_TASKS = ['reading', 'brief', 'ranking', 'study', 'chat'] as const;
+export const TEXT_TASKS = ['reading', 'brief', 'ranking', 'study', 'chat', 'deep'] as const;
 export type TextTask = (typeof TEXT_TASKS)[number];
 
 /** The last known-good text model: legacy, but still served. */
@@ -43,6 +43,13 @@ export const DEFAULT_TEXT_MODELS_BY_TASK: Readonly<Record<TextTask, readonly str
   study: STRONG_CHAIN,
   /** Questions about an open paper. */
   chat: DEEP_CHAIN,
+  /**
+   * "Think harder" in the paper chat: Gemini 4 Argon, Google's most capable
+   * model (paid tier only, about $0.25 a question), then the chat's own
+   * chain. A key without billing gets a quota error from Argon and falls
+   * through to Hydrogen.
+   */
+  deep: ['gemini-4-argon', ...DEEP_CHAIN],
 };
 
 /**
@@ -56,16 +63,8 @@ export const DEFAULT_THINKING_BY_TASK: Readonly<Record<TextTask, ThinkingEffort>
   ranking: 'minimal',
   study: 'medium',
   chat: 'medium',
+  deep: 'high',
 };
-
-/**
- * Models for "Think harder" in the paper chat, at high effort: Gemini 4
- * Argon, Google's most capable model (paid tier only, about $0.25 a
- * question), then the chat's own chain. A key without billing gets a quota
- * error from Argon and falls through to Hydrogen. Overridden with
- * `GEMINI_DEEP_MODELS`, e.g. `gemini-4-carbon,gemini-4-hydrogen`.
- */
-export const DEFAULT_DEEP_MODELS: readonly string[] = ['gemini-4-argon', ...DEEP_CHAIN];
 
 /**
  * The 3.8 TTS models replace every earlier speech model, which Google has

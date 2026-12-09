@@ -1,4 +1,5 @@
-import { PAPER_CHAT_ACTION_INFO, type PaperChatAction, type PaperDiagram } from '../../shared/domain/paperChat';
+import type { AskPaperRequest } from '../../shared/contracts/api';
+import { type PaperChatAction, type PaperDiagram } from '../../shared/domain/paperChat';
 import type { Prompt } from './prompts';
 
 /**
@@ -34,7 +35,7 @@ export interface PaperChatContext {
   abstract: string;
   /** Section-marked text, as the brief uses; absent when the paper is attached as a PDF. */
   sectionedText?: string;
-  history: Array<{ role: 'user' | 'assistant'; text: string }>;
+  history: AskPaperRequest['history'];
   question: string;
   action?: PaperChatAction;
 }
@@ -98,7 +99,3 @@ export function diagramFrom(title: unknown, mermaid: unknown): PaperDiagram | nu
   return { title: (typeof title === 'string' && title.trim()) || 'Diagram', mermaid: source };
 }
 
-/** The question as asked, or the one-tap action's own wording. */
-export function questionFor(question: string, action: PaperChatAction | undefined): string {
-  return question.trim() || (action ? PAPER_CHAT_ACTION_INFO[action].question : '');
-}

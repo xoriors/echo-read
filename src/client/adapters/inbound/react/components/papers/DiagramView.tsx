@@ -2,10 +2,13 @@ import '@excalidraw/excalidraw/index.css';
 
 import { Excalidraw, convertToExcalidrawElements, exportToBlob, exportToSvg } from '@excalidraw/excalidraw';
 import { parseMermaidToExcalidraw } from '@excalidraw/mermaid-to-excalidraw';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { PaperDiagram } from '../../../../../../shared/domain/paperChat';
+import { downloadBlob } from '../../../../outbound/browser/browserApis';
+import { parseTheme } from '../../../../../domain/theme';
 import { DownloadIcon } from '../icons';
+import { DiagramSource } from './DiagramSource';
 
 type ExcalidrawApi = Parameters<NonNullable<React.ComponentProps<typeof Excalidraw>['excalidrawAPI']>>[0];
 type Scene = { elements: ReturnType<typeof convertToExcalidrawElements>; files: Record<string, unknown> };
@@ -17,12 +20,12 @@ type Scene = { elements: ReturnType<typeof convertToExcalidrawElements>; files: 
  * here, in the browser. If it will not parse, the source is shown instead, so
  * the reader still gets something to read.
  */
-export default function DiagramView({ diagram }: { diagram: PaperDiagram }): React.JSX.Element {
+function DiagramView({ diagram }: { diagram: PaperDiagram }): React.JSX.Element {
   const [scene, setScene] = useState<Scene | null>(null);
   const [failed, setFailed] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const api = useRef<ExcalidrawApi | null>(null);
-  const theme = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+  const theme = parseTheme(document.documentElement.dataset.theme);
 
   useEffect(() => {
     let cancelled = false;
@@ -53,24 +56,20 @@ export default function DiagramView({ diagram }: { diagram: PaperDiagram }): Rea
       format === 'png'
         ? await exportToBlob({ ...input, mimeType: 'image/png' })
         : new Blob([(await exportToSvg(input)).outerHTML], { type: 'image/svg+xml' });
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    link.download = `${diagram.title.replace(/[^\w-]+/g, '-').replace(/^-|-$/g, '') || 'diagram'}.${format}`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 1_000);
+    downloadBlob(`${diagram.title.replace(/[^\w-]+/g, '-').replace(/^-|-$/g, '') || 'diagram'}.${format}`, blob);
   };
 
-  if (failed) {
-    return (
-      <figure aria-label={`Diagram: ${diagram.title}`} className="space-y-2">
-        <figcaption className="text-sm font-semibold text-fg">{diagram.title}</figcaption>
-        <p className="text-sm text-muted">This diagram could not be drawn; here is its source.</p>
-        <pre className="overflow-x-auto rounded-lg bg-black/40 border border-line p-3 text-sm">
-          <code>{diagram.mermaid}</code>
-        </pre>
-      </figure>
-    );
-  }
+  // Stable, so a parent re-render does not re-render the whole canvas.
+  const keepApi = useCallback((instance: ExcalidrawApi) => {
+    api.current = instance;
+  }, []);
+  const initialData = useMemo(
+    () =>
+      scene && { elements: scene.elements, files: scene.files as never, scrollToContent: true, appState: { viewBackgroundColor: 'transparent' } },
+    [scene],
+  );
+
+  if (failed) return <DiagramSource diagram={diagram} note="This diagram could not be drawn; here is its source." />;
 
   return (
     <figure aria-label={`Diagram: ${diagram.title}`} className="space-y-2">
@@ -93,13 +92,11 @@ export default function DiagramView({ diagram }: { diagram: PaperDiagram }): Rea
         style={{ height: expanded ? '75vh' : 'min(24rem, 60vh)' }}
         data-testid="diagram-canvas"
       >
-        {scene ? (
+        {initialData ? (
+          // Excalidraw follows its container's size, so Bigger keeps the reader's edits.
           <Excalidraw
-            key={expanded ? 'big' : 'small'}
-            initialData={{ elements: scene.elements, files: scene.files as never, scrollToContent: true, appState: { viewBackgroundColor: 'transparent' } }}
-            excalidrawAPI={(instance) => {
-              api.current = instance;
-            }}
+            initialData={initialData}
+            excalidrawAPI={keepApi}
             theme={theme}
             zenModeEnabled
             UIOptions={{ canvasActions: { loadScene: false, saveToActiveFile: false, export: false, saveAsImage: false } }}
@@ -114,6 +111,8 @@ export default function DiagramView({ diagram }: { diagram: PaperDiagram }): Rea
     </figure>
   );
 }
+
+export default memo(DiagramView);
 
 function SmallButton({
   onClick,

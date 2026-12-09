@@ -1,6 +1,6 @@
-import React, { Component, Suspense, lazy, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import React, { Component, Suspense, lazy, memo, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 
-import { sectionById, sectionLabel, type PaperBrief } from '../../../../../../shared/domain/paperBrief';
+import type { PaperBrief } from '../../../../../../shared/domain/paperBrief';
 import {
   MAX_QUESTION_CHARACTERS,
   PAPER_CHAT_ACTIONS,
@@ -11,7 +11,8 @@ import {
 } from '../../../../../../shared/domain/paperChat';
 import { usePaperChat } from '../../hooks/usePaperChat';
 import { LoaderIcon, PlayIcon } from '../icons';
-import { CitationLink, citationText } from '../PaperPanel';
+import { Citations } from './citations';
+import { CODE_BLOCK_CLASS, DiagramSource } from './DiagramSource';
 
 // Excalidraw is over a megabyte; it is fetched the first time a diagram is shown.
 // One retry covers a dropped connection; a chunk that is gone for good (an
@@ -29,13 +30,7 @@ class DiagramBoundary extends Component<{ diagram: PaperDiagram; children: React
   render(): ReactNode {
     if (!this.state.failed) return this.props.children;
     return (
-      <figure aria-label={`Diagram: ${this.props.diagram.title}`} className="space-y-2">
-        <figcaption className="text-sm font-semibold text-fg">{this.props.diagram.title}</figcaption>
-        <p className="text-sm text-muted">The diagram view could not load; reload the page to try again. Its source:</p>
-        <pre className="overflow-x-auto rounded-lg bg-black/40 border border-line p-3 text-sm">
-          <code>{this.props.diagram.mermaid}</code>
-        </pre>
-      </figure>
+      <DiagramSource diagram={this.props.diagram} note="The diagram view could not load; reload the page to try again. Its source:" />
     );
   }
 }
@@ -54,12 +49,13 @@ interface PaperChatProps {
  * One-tap actions cover what most readers ask first; every answer cites the
  * paper inline, can be heard, may carry a diagram, and offers follow-ups.
  */
-export function PaperChat({ brief, listeningTo, preparing, onListen }: PaperChatProps): React.JSX.Element {
+// Memoised: the player re-renders the page every frame while it plays.
+export const PaperChat = memo(function PaperChat({ brief, listeningTo, preparing, onListen }: PaperChatProps): React.JSX.Element {
   const { turns, pending, error, ask, clear } = usePaperChat(brief);
   const [draft, setDraft] = useState('');
   const [deep, setDeep] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
-  const lastAnswer = [...turns].reverse().find((turn) => turn.role === 'assistant');
+  const followUps = lastAnswerOf(turns)?.followUps ?? [];
 
   useEffect(() => {
     if (pending || turns.length > 0) endRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -118,21 +114,17 @@ export function PaperChat({ brief, listeningTo, preparing, onListen }: PaperChat
       )}
 
       <div className="flex flex-wrap gap-2 mb-3" aria-label="Suggested questions">
-        {(lastAnswer?.followUps?.length ? [] : PAPER_CHAT_ACTIONS).map((action) => (
-          <Chip key={action} disabled={pending} onClick={() => void ask('', action, deep)}>
-            {PAPER_CHAT_ACTION_INFO[action].label}
-          </Chip>
-        ))}
-        {lastAnswer?.followUps?.map((question) => (
+        {/* After an answer, its follow-ups and a diagram; before any, the one-tap actions. */}
+        {followUps.map((question) => (
           <Chip key={question} disabled={pending} onClick={() => void ask(question, undefined, deep)}>
             {question}
           </Chip>
         ))}
-        {lastAnswer?.followUps?.length ? (
-          <Chip disabled={pending} onClick={() => void ask('', 'diagram', deep)}>
-            {PAPER_CHAT_ACTION_INFO.diagram.label}
+        {(followUps.length > 0 ? (['diagram'] as const) : PAPER_CHAT_ACTIONS).map((action) => (
+          <Chip key={action} disabled={pending} onClick={() => void ask('', action, deep)}>
+            {PAPER_CHAT_ACTION_INFO[action].label}
           </Chip>
-        ) : null}
+        ))}
       </div>
 
       <form onSubmit={submit} className="flex gap-2">
@@ -171,6 +163,11 @@ export function PaperChat({ brief, listeningTo, preparing, onListen }: PaperChat
       <div ref={endRef} />
     </section>
   );
+});
+
+function lastAnswerOf(turns: readonly PaperChatTurn[]): PaperChatTurn | undefined {
+  for (let index = turns.length - 1; index >= 0; index--) if (turns[index].role === 'assistant') return turns[index];
+  return undefined;
 }
 
 function Question({ turn }: { turn: PaperChatTurn }): React.JSX.Element {
@@ -231,14 +228,14 @@ function Answer({
 
 /** Paragraphs, `- ` bullets and fenced code, with `[S3.SS2]` citations as links. */
 function AnswerText({ brief, text }: { brief: PaperBrief; text: string }): React.JSX.Element {
-  const blocks = text.split(/(```[\s\S]*?(?:```|$))/g).filter((block) => block.trim());
+  const blocks = useMemo(() => text.split(/(```[\s\S]*?(?:```|$))/g).filter((block) => block.trim()), [text]);
   return (
     <div className="space-y-3 text-chrome leading-relaxed">
       {blocks.map((block, index) => {
         if (block.startsWith('```')) {
           const [, language = '', code = ''] = /^```([\w+-]*)\n?([\s\S]*?)(?:```)?$/.exec(block) ?? [];
           return (
-            <pre key={index} className="overflow-x-auto rounded-lg bg-black/40 border border-line p-3 text-sm" aria-label={language ? `${language} code` : 'code'}>
+            <pre key={index} className={CODE_BLOCK_CLASS} aria-label={language ? `${language} code` : 'code'}>
               <code>{code.replace(/\n$/, '')}</code>
             </pre>
           );
@@ -275,18 +272,7 @@ function Cited({ brief, text }: { brief: PaperBrief; text: string }): React.JSX.
     <>
       {splitCitations(text).map((piece, index) => {
         if ('text' in piece) return <React.Fragment key={index}>{piece.text}</React.Fragment>;
-        const sections = piece.sectionIds
-          .map((id) => sectionById(brief, id))
-          .filter((section): section is NonNullable<typeof section> => !!section);
-        return (
-          <span key={index} className="whitespace-nowrap">
-            {sections.map((section) => (
-              <CitationLink key={section.id} href={section.url} title={sectionLabel(section)}>
-                {citationText(section)}
-              </CitationLink>
-            ))}
-          </span>
-        );
+        return <Citations key={index} brief={brief} sectionIds={piece.sectionIds} />;
       })}
     </>
   );

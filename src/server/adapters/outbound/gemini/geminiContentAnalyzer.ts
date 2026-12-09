@@ -13,9 +13,6 @@ import { mapGeminiError } from './geminiErrorMapper';
 import { DEFAULT_TEXT_MODELS_BY_TASK } from './geminiModels';
 import { callWithModelFallback } from './modelFallback';
 
-/** The general-purpose chain; each job's own chain lives in `geminiModels`. */
-export const DEFAULT_TEXT_MODELS: readonly string[] = DEFAULT_TEXT_MODELS_BY_TASK.reading;
-
 interface GroundingChunk {
   web?: { uri?: string; title?: string };
 }
@@ -25,10 +22,14 @@ export class GeminiContentAnalyzer implements ContentAnalyzer {
   constructor(
     private readonly clients: GeminiClientProvider,
     private readonly logger: Logger,
-    private readonly models: readonly string[] = DEFAULT_TEXT_MODELS,
+    /** Tried in order; each job's chain lives in `geminiModels`. */
+    readonly models: readonly string[] = DEFAULT_TEXT_MODELS_BY_TASK.reading,
     /** The job's usual reasoning effort; unset leaves each model at its own default. */
     private readonly thinking?: ThinkingEffort,
   ) {}
+
+  /** Models that refused `thinking`'s level once, so later calls do not ask again. */
+  private readonly rejectsLevel = new Set<string>();
 
   async analyze({
     prompt,
@@ -65,14 +66,17 @@ export class GeminiContentAnalyzer implements ContentAnalyzer {
             },
           });
 
+        // Models accept different levels (3.8 Flash has no "minimal"), and a
+        // level a model rejects is a 400 that would fail the whole call.
+        // The answer matters more than the effort setting: ask again without
+        // it, and remember not to send that level to that model again.
+        const levelKey = `${model}:${thinking}`;
         let response;
         try {
-          response = await request(true);
+          response = await request(!this.rejectsLevel.has(levelKey));
         } catch (error) {
-          // Models accept different levels (3.8 Flash has no "minimal"), and a
-          // level a model rejects is a 400 that would fail the whole call.
-          // The answer matters more than the effort setting: ask again without it.
-          if (!thinking || !rejectsThinking(error)) throw error;
+          if (!thinking || this.rejectsLevel.has(levelKey) || !rejectsThinking(error)) throw error;
+          this.rejectsLevel.add(levelKey);
           this.logger.warn('Model rejected the thinking level; retrying without it', { model, thinking });
           response = await request(false);
         }

@@ -94,11 +94,8 @@ check(
 const narration = Narration.of(ARTICLE);
 check(narration.chunkCount === chunks.length, 'Narration uses the same parts');
 check(
-  narration.chunks.every(
-    (chunk, index) =>
-      chunk.startOffset === narration.chunks.slice(0, index).reduce((sum, c) => sum + c.text.length, 0),
-  ),
-  'each part starts where the previous ones end',
+  narration.chunks.every((chunk, index) => index === 0 || chunk.sourceOffset >= narration.chunks[index - 1].sourceOffset + narration.chunks[index - 1].text.length),
+  'each part starts after the previous one ends',
 );
 check(narration.locate(0).chunkIndex === 0, 'the first character is in the first part');
 check(

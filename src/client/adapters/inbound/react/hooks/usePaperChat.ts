@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { PaperBrief } from '../../../../../shared/domain/paperBrief';
-import { MAX_CHAT_HISTORY_TURNS, PAPER_CHAT_ACTION_INFO, type PaperChatAction, type PaperChatTurn } from '../../../../../shared/domain/paperChat';
+import { messageOf } from '../../../../../shared/domain/errors';
+import { MAX_CHAT_HISTORY_TURNS, questionFor, type PaperChatAction, type PaperChatTurn } from '../../../../../shared/domain/paperChat';
 import { chatFor, chatKey, withChat } from '../../../../domain/paperChats';
 import { useContainer } from '../ContainerContext';
 
@@ -28,6 +29,8 @@ export function usePaperChat(brief: PaperBrief): PaperChatState {
   const current = useRef(key);
 
   useEffect(() => {
+    // The first paper was read by the initial state; only a change reads again.
+    if (current.current === key) return;
     current.current = key;
     setTurns(chatFor(paperChats.read(), key));
     setPending(false);
@@ -44,7 +47,7 @@ export function usePaperChat(brief: PaperBrief): PaperChatState {
 
   const ask = useCallback(
     async (question: string, action?: PaperChatAction, deep = false) => {
-      const text = question.trim() || (action ? PAPER_CHAT_ACTION_INFO[action].question : '');
+      const text = questionFor(question, action);
       if (!text || pending) return;
 
       const forKey = key;
@@ -65,7 +68,7 @@ export function usePaperChat(brief: PaperBrief): PaperChatState {
         const answer = await papers.ask({ paper: forKey, question: text, action, history, deep });
         save(forKey, [...withQuestion, answer]);
       } catch (failure) {
-        if (current.current === forKey) setError((failure as Error).message || 'The question could not be answered.');
+        if (current.current === forKey) setError(messageOf(failure, 'The question could not be answered.'));
       } finally {
         if (current.current === forKey) setPending(false);
       }

@@ -1,4 +1,5 @@
 import type { PaperBrief } from '../../shared/domain/paperBrief';
+import { versionedId } from '../../shared/domain/arxiv';
 import type { PaperChatTurn } from '../../shared/domain/paperChat';
 
 /**
@@ -22,8 +23,7 @@ export const TURNS_PER_PAPER_LIMIT = 60;
 
 /** The paper as the brief read it: id and version, e.g. `2512.24601v3`. */
 export function chatKey(brief: PaperBrief): string {
-  const { arxivId, version } = brief.paper;
-  return version ? `${arxivId}v${version}` : arxivId;
+  return versionedId({ id: brief.paper.arxivId, version: brief.paper.version });
 }
 
 export function chatFor(chats: PaperChats, key: string): PaperChatTurn[] {

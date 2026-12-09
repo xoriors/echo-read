@@ -19,10 +19,15 @@ export class UnsupportedSpeechAudioError extends Error {}
 
 /** Normalises one inline audio part to base64 PCM at the target rate. */
 export function normalizeSpeechAudio(base64Audio: string, mimeType: string | undefined): string {
+  // The common case, raw PCM already at the target rate, passes through
+  // without decoding the clip: 16 base64 characters hold the 12-byte header.
+  const wav = isWav(Buffer.from(base64Audio.slice(0, 16), 'base64'));
+  const rawRate = rateFromMimeType(mimeType);
+  if (!wav && rawRate === TARGET_SAMPLE_RATE) return base64Audio;
+
   const bytes = Buffer.from(base64Audio, 'base64');
-  const audio = isWav(bytes) ? readWav(bytes) : readRawPcm(bytes, rateFromMimeType(mimeType));
+  const audio = wav ? readWav(bytes) : readRawPcm(bytes, rawRate);
   const resampled = resample(audio.samples, audio.sampleRate, TARGET_SAMPLE_RATE);
-  if (resampled === audio.samples && !isWav(bytes)) return base64Audio;
   return Buffer.from(resampled.buffer, resampled.byteOffset, resampled.byteLength).toString('base64');
 }
 
@@ -83,11 +88,15 @@ export function readWav(bytes: Buffer): PcmAudio {
   throw new UnsupportedSpeechAudioError('WAV audio has no data chunk.');
 }
 
-/** Copies, because a Buffer's offset need not be 2-byte aligned. */
+/**
+ * Copies into a fresh, aligned buffer, because a Buffer's offset need not be
+ * 2-byte aligned. One memcpy; the samples are little-endian, as is every
+ * platform Node runs this server on.
+ */
 function int16View(bytes: Buffer, start: number, length: number): Int16Array {
-  const samples = new Int16Array(length / 2);
-  for (let i = 0; i < samples.length; i++) samples[i] = bytes.readInt16LE(start + i * 2);
-  return samples;
+  const aligned = new Uint8Array(length);
+  aligned.set(bytes.subarray(start, start + length));
+  return new Int16Array(aligned.buffer);
 }
 
 function toMono(interleaved: Int16Array, channels: number): Int16Array {
