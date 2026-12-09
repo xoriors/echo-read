@@ -33,16 +33,16 @@ export function usePaperChat(brief: PaperBrief): PaperChatState {
   useEffect(() => {
     mounted.current = true;
     // A question asked before the reader left and came back: wait for it here too.
+    const settle = (): void => {
+      if (!mounted.current) return;
+      setTurns(chatFor(paperChats.read(), key));
+      setPending(false);
+    };
     const waiting = inFlight.get(key);
-    if (waiting) {
-      const settle = (): void => {
-        if (!mounted.current) return;
-        setTurns(chatFor(paperChats.read(), key));
-        setPending(false);
-      };
-      // Its failure is the asking view's to report; here it only ends the wait.
-      waiting.then(settle, settle);
-    }
+    // Its failure is the asking view's to report; here it only ends the wait.
+    if (waiting) waiting.then(settle, settle);
+    // It may have settled between the first render and now: catch up at once.
+    else settle();
     return () => {
       mounted.current = false;
     };
