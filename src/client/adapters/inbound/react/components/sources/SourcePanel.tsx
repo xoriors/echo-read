@@ -1,6 +1,7 @@
 import React from 'react';
 
 import { SOURCE_KINDS, SOURCE_KIND_LABEL, type SourceKind } from '../../../../../../shared/domain/contentSource';
+import { PaperSourceForm } from './PaperSourceForm';
 import { PdfSourceForm } from './PdfSourceForm';
 import type { SourceFormProps } from './SourceFormProps';
 import { TextSourceForm } from './TextSourceForm';
@@ -12,6 +13,7 @@ const FORMS: Record<SourceKind, React.ComponentType<SourceFormProps>> = {
   text: TextSourceForm,
   pdf: PdfSourceForm,
   video: VideoSourceForm,
+  paper: PaperSourceForm,
 };
 
 /** Tab strip plus whichever source form the reader selected. */

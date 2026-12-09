@@ -4,6 +4,7 @@ import type { SourceKind } from '../../../../shared/domain/contentSource';
 import { messageOf } from '../../../../shared/domain/errors';
 import type { GroundingSource } from '../../../../shared/domain/groundingSource';
 import type { ReadMode } from '../../../../shared/domain/readMode';
+import { briefToMarkdown, briefingScript, type BriefLayer, type PaperBrief } from '../../../../shared/domain/paperBrief';
 import type { LoadContentCommand } from '../../../application/usecases/loadContent';
 import type { LibraryEntry } from '../../../domain/library';
 import type {
@@ -26,6 +27,7 @@ import { LocalFilePdfSource, RemotePdfSource } from '../../outbound/pdf/browserP
 import { copyToClipboard, downloadTextFile } from '../../outbound/browser/browserApis';
 import { AppHeader } from './components/AppHeader';
 import { DocumentPanel } from './components/DocumentPanel';
+import { PaperPanel } from './components/PaperPanel';
 import { BuildStamp } from './components/BuildStamp';
 import { LibraryDrawer } from './components/LibraryDrawer';
 import { PlayerControls, type ReadingPreferences } from './components/PlayerControls';
@@ -59,6 +61,8 @@ interface OpenDocument {
   url?: string;
   pdfUrl?: string;
   shareLink: string | null;
+  /** Set for a research paper, which is shown as a layered brief instead of text. */
+  paper: PaperBrief | null;
 }
 
 const DEFAULT_PREFERENCES: ReadingPreferences = {
@@ -92,6 +96,8 @@ export default function App(): React.JSX.Element {
   const [dueCards, setDueCards] = useState<ScheduledCardResponse[]>([]);
   const [dueQuestions, setDueQuestions] = useState<ScheduledQuizResponse[]>([]);
   const [preferences, setPreferences] = useState<ReadingPreferences>(DEFAULT_PREFERENCES);
+  /** Which layer of an open paper the player holds. */
+  const [loadedLayer, setLoadedLayer] = useState<BriefLayer | null>(null);
 
   const textRef = useRef<HTMLParagraphElement>(null);
 
@@ -152,26 +158,30 @@ export default function App(): React.JSX.Element {
 
     setError(null);
     setOpenDocument(null);
+    setLoadedLayer(null);
     player.reset();
     setIsFetching(true);
 
     try {
       const loaded = await loadContent.execute(commandFor(controller.form, controller.pdfFile));
+      const paper = loaded.paper;
       const entry = libraryService.remember({
         kind: controller.form.kind,
-        title: describeForm(controller.form),
-        url: linkedUrl(controller.form),
+        title: paper?.paper.title ?? describeForm(controller.form),
+        url: paper?.paper.absUrl ?? linkedUrl(controller.form),
         pdfUrl: linkedPdfUrl(controller.form),
         text: loaded.text,
         sources: loaded.sources,
         videoSource: loaded.videoSource,
+        ...(paper ? { paper } : {}),
       });
 
       setStudyPack(null);
       setOpenDocument({
         kind: entry.kind,
         readMode: readModeFor(controller.form.readMode),
-        learning: isLearnMode(controller.form.readMode),
+        // A paper has no Learn mode yet: its brief is the product.
+        learning: !paper && isLearnMode(controller.form.readMode),
         title: entry.title,
         text: loaded.text,
         pages: loaded.pages,
@@ -179,10 +189,20 @@ export default function App(): React.JSX.Element {
         videoSource: loaded.videoSource,
         url: entry.url,
         pdfUrl: entry.pdfUrl,
-        shareLink: shareableLink(controller.form),
+        shareLink: paper?.paper.absUrl ?? shareableLink(controller.form),
+        paper,
       });
 
       setIsFetching(false);
+
+      // A brief is for reading first. The briefing is put in the player ready
+      // to go, but nothing speaks until the reader asks.
+      if (paper) {
+        setStatus('');
+        setLoadedLayer('briefing');
+        await player.load(loaded.text, { autoplay: false });
+        return;
+      }
 
       // Learning is not listening. The document is not handed to the narration
       // player at all: nothing in the study panel plays it — cards and
@@ -225,7 +245,14 @@ export default function App(): React.JSX.Element {
         url: entry.url,
         pdfUrl: entry.pdfUrl,
         shareLink: entry.url ?? entry.pdfUrl ?? null,
+        paper: entry.paper ?? null,
       });
+
+      if (entry.paper) {
+        setLoadedLayer('briefing');
+        await player.load(entry.text, { autoplay: false });
+        return;
+      }
 
       setStatus('Generating audio...');
       await player.load(entry.text);
@@ -243,8 +270,20 @@ export default function App(): React.JSX.Element {
       text: openDocument.text,
       sources: openDocument.sources,
       videoSource: openDocument.videoSource,
+      ...(openDocument.paper ? { paper: openDocument.paper } : {}),
     });
   }, [openDocument, libraryService]);
+
+  const handleListen = useCallback(
+    async (layer: BriefLayer) => {
+      if (!openDocument?.paper) return;
+      setError(null);
+      setLoadedLayer(layer);
+      setStatus('Generating audio...');
+      await player.load(briefingScript(openDocument.paper, layer));
+    },
+    [openDocument, player, setStatus],
+  );
 
   const handleCopyLink = useCallback(async () => {
     if (!openDocument?.shareLink) return;
@@ -365,7 +404,22 @@ export default function App(): React.JSX.Element {
           />
         )}
 
-        {openDocument && !openDocument.learning && (
+        {openDocument?.paper && !openDocument.learning && (
+          <PaperPanel
+            brief={openDocument.paper}
+            loadedLayer={narration.isLoaded ? loadedLayer : null}
+            fontSize={preferences.fontSize}
+            linkCopied={linkCopied}
+            onListen={(layer) => void handleListen(layer)}
+            onCopyLink={handleCopyLink}
+            onSaveForLater={handleSaveForLater}
+            onDownload={() =>
+              downloadTextFile(`arXiv-${openDocument.paper!.paper.arxivId}-brief.md`, briefToMarkdown(openDocument.paper!))
+            }
+          />
+        )}
+
+        {openDocument && !openDocument.paper && !openDocument.learning && (
           <DocumentPanel
             text={openDocument.text}
             sources={openDocument.sources}
@@ -424,6 +478,8 @@ function commandFor(form: ContentForm, pdfFile: File | null): LoadContentCommand
       return { kind: 'url', url: form.url, readMode: readModeFor(form.readMode) };
     case 'video':
       return { kind: 'video', url: form.url };
+    case 'paper':
+      return { kind: 'paper', input: form.url };
     case 'text':
       return { kind: 'text', text: form.pastedText, readMode: readModeFor(form.readMode) };
     case 'pdf':

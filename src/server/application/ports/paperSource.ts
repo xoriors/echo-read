@@ -1,0 +1,22 @@
+import type { ArxivId } from '../../../shared/domain/arxiv';
+import type { ArxivRecord } from '../../domain/arxivAtom';
+
+export interface PaperHtml {
+  html: string;
+  /** The version arXiv served, read from where the request ended up. */
+  version: number | null;
+}
+
+/**
+ * Driven port: where papers come from.
+ *
+ * Each method answers `null` for "arXiv has no such thing" — a paper with no
+ * HTML rendering is ordinary, not an error — and throws only when arXiv could
+ * not be reached at all.
+ */
+export interface PaperSource {
+  record(paper: ArxivId): Promise<ArxivRecord | null>;
+  html(paper: ArxivId): Promise<PaperHtml | null>;
+  /** The PDF, base64-encoded. */
+  pdf(paper: ArxivId): Promise<string | null>;
+}

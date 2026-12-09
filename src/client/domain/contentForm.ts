@@ -4,6 +4,7 @@ import {
   type PdfSelectionMode,
   type SourceKind,
 } from '../../shared/domain/contentSource';
+import { parseArxivId } from '../../shared/domain/arxiv';
 import type { DocumentMode } from './documentMode';
 
 /**
@@ -55,6 +56,7 @@ export function isSubmittable(form: ContentForm): boolean {
   switch (form.kind) {
     case 'url':
     case 'video':
+    case 'paper':
       return !!form.url.trim();
     case 'text':
       return !!form.pastedText.trim();
@@ -69,6 +71,11 @@ export function validateContentForm(form: ContentForm): string | null {
     case 'url':
     case 'video':
       return form.url.trim() ? null : 'Please enter a URL.';
+    case 'paper':
+      if (!form.url.trim()) return 'Please paste a paper link or arXiv id.';
+      return parseArxivId(form.url)
+        ? null
+        : 'That does not look like an arXiv paper. Paste a link from arxiv.org, alphaxiv.org or huggingface.co/papers, or an id like 2512.24601.';
     case 'text':
       return form.pastedText.trim() ? null : 'Please paste some text.';
     case 'pdf':
@@ -122,6 +129,7 @@ export function describeForm(form: ContentForm): string {
   switch (form.kind) {
     case 'url':
     case 'video':
+    case 'paper':
       return form.url;
     case 'pdf':
       return form.pdf.method === 'file' ? (form.pdf.fileName ?? 'Uploaded PDF') : form.pdf.url;
@@ -135,6 +143,7 @@ export function shareableLink(form: ContentForm): string | null {
   switch (form.kind) {
     case 'url':
     case 'video':
+    case 'paper':
       return form.url || null;
     case 'pdf':
       return (form.pdf.method === 'url' ? form.pdf.url : form.pdf.fileName) || null;

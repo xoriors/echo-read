@@ -13,6 +13,13 @@ Articles, pasted text, PDFs (whole, or a page/chapter range) and YouTube videos
 can all be turned into narrated audio, in full or as a short or in-depth
 summary.
 
+Research papers get their own **Paper** tab: paste an arXiv link (or an
+alphaXiv / Hugging Face Papers link, or a bare id like `2512.24601`) and get a
+layered brief — TL;DR, summary, section-by-section notes, then lessons,
+practical takeaways, limitations and open questions. Claims link back to the
+section of the paper that supports them, every layer can be listened to on its
+own, and the brief downloads as Markdown.
+
 ## Running it
 
 ```bash

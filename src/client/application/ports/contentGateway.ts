@@ -1,6 +1,7 @@
 import type { PdfSelection } from '../../../shared/domain/contentSource';
 import type { GroundingSource } from '../../../shared/domain/groundingSource';
 import type { DocumentPage } from '../../../shared/domain/page';
+import type { PaperBrief } from '../../../shared/domain/paperBrief';
 import type { ReadMode, SummaryMode } from '../../../shared/domain/readMode';
 
 export interface RetrievedContent {
@@ -10,6 +11,8 @@ export interface RetrievedContent {
   videoSource?: GroundingSource | null;
   /** Set when the text arrived already split into pages. */
   pages?: DocumentPage[];
+  /** Set when the source was a research paper. */
+  paper?: PaperBrief;
 }
 
 /**
@@ -23,4 +26,5 @@ export interface ContentGateway {
   analyzeVideo(url: string): Promise<RetrievedContent>;
   summarizeText(text: string, readMode: SummaryMode): Promise<RetrievedContent>;
   extractPdf(base64Data: string, readMode: ReadMode, selection: PdfSelection): Promise<RetrievedContent>;
+  briefPaper(input: string): Promise<PaperBrief>;
 }

@@ -101,6 +101,14 @@ publishes an immutable snapshot that React binds to with
 Everything else depends on interfaces, which is what makes the ports worth
 having: a test builds a container from fakes and exercises the real use cases.
 
+**A paper's citations are checked, not trusted.** `BriefPaperUseCase` reads
+arXiv's HTML rendering, whose LaTeXML outline gives every section a stable
+anchor (`S3.SS2`). The model sees each section under its id and must cite those
+ids; any id not in the outline is dropped before it can become a dead link. A
+paper with no HTML rendering falls back to its PDF and gets a brief without
+links. Parsing lives in `server/domain/arxivHtml.ts`; arXiv itself is behind the
+`PaperSource` port.
+
 ## Adding things
 
 - **A new content source** — add a case to `LoadContentCommand`, a method on

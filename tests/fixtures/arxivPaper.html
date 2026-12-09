@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Spaced Retrieval for Language Models</title>
+<script>window.noise = "<section id='S99' class='ltx_section'>";</script>
+<style>.ltx_section { color: red; }</style>
+</head>
+<body>
+<nav class="ltx_page_navbar"><a href="#S1">1 Introduction</a></nav>
+<div class="ltx_page_main">
+<div class="ltx_page_content">
+<article class="ltx_document ltx_authors_1line">
+<h1 class="ltx_title ltx_title_document">Spaced Retrieval for <em>Language</em> Models</h1>
+<div class="ltx_authors">
+<span class="ltx_creator ltx_role_author"><span class="ltx_personname">Ada Lovelace<sup>†</sup><br class="ltx_break">Affiliation: Analytical Engine Lab<br class="ltx_break">Email: ada@example.org</span></span>
+<span class="ltx_creator ltx_role_author"><span class="ltx_personname">Alan Turing</span></span>
+<span class="ltx_creator ltx_role_author"><span class="ltx_personname">Grace Hopper</span></span>
+</div>
+<div id="abstract1" class="ltx_abstract"><h6 class="ltx_title ltx_title_abstract">Abstract</h6>
+<p class="ltx_p">We study retrieval spaced over time &amp; show it beats massed retrieval by 12% on <math alttext="k=4" class="ltx_Math"><mi>k</mi><mo>=</mo><mn>4</mn></math> benchmarks.
+Code is at <a href="https://github.com/example/spaced-retrieval" class="ltx_ref">github.com/example/spaced-retrieval</a>.</p>
+<div class="ltx_para"><p>A nested div keeps the abstract whole.</p></div>
+</div>
+<section id="S1" class="ltx_section">
+<h2 class="ltx_title ltx_title_section"><span class="ltx_tag ltx_tag_section">1 </span>Introduction</h2>
+<div id="S1.p1" class="ltx_para"><p class="ltx_p">Language models forget. We ask whether spacing helps, building on <a href="https://github.com/other/baseline">a baseline</a>.</p></div>
+</section>
+<section id="S2" class="ltx_section">
+<h2 class="ltx_title ltx_title_section"><span class="ltx_tag ltx_tag_section">2 </span>Method</h2>
+<div class="ltx_para"><p class="ltx_p">The schedule doubles the interval: <math alttext="t_{n+1}=2t_{n}" display="inline"><semantics><mi>t</mi></semantics></math>.</p></div>
+<section id="S2.SS1" class="ltx_subsection">
+<h3 class="ltx_title ltx_title_subsection"><span class="ltx_tag ltx_tag_subsection">2.1 </span>Training setup</h3>
+<p class="ltx_p">We train for 3 epochs.</p>
+<figure id="S2.T1" class="ltx_table"><figcaption class="ltx_caption">Table 1: Hyperparameters.</figcaption>
+<table class="ltx_tabular"><tr><td>lr</td><td>0.001</td></tr></table></figure>
+</section>
+</section>
+<section id="S3" class="ltx_section">
+<h2 class="ltx_title ltx_title_section"><span class="ltx_tag ltx_tag_section">3 </span>Results</h2>
+<p class="ltx_p">Spacing wins by 12 points on average.</p>
+</section>
+<section id="bib" class="ltx_bibliography">
+<h2 class="ltx_title ltx_title_bibliography">References</h2>
+<ul><li>Ebbinghaus, H. (1885). Memory.</li></ul>
+</section>
+<section id="A1" class="ltx_appendix">
+<h2 class="ltx_title ltx_title_appendix"><span class="ltx_tag ltx_tag_appendix">Appendix A </span>Negative results</h2>
+<p class="ltx_p">Random intervals did not help.</p>
+</section>
+</article>
+</div>
+<footer class="ltx_page_footer"><a href="https://github.com/arXiv/html_feedback/issues">Report an issue</a></footer>
+</div>
+</body>
+</html>

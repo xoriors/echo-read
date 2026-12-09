@@ -8,8 +8,9 @@ import {
   singlePage,
   type DocumentPage,
 } from '../../../shared/domain/page';
+import { briefingScript, type PaperBrief } from '../../../shared/domain/paperBrief';
 import { READ_MODE_ACTION, isSummaryMode, type ReadMode } from '../../../shared/domain/readMode';
-import type { ContentGateway } from '../ports/contentGateway';
+import type { ContentGateway, RetrievedContent } from '../ports/contentGateway';
 import type { PdfSource } from '../ports/pdfSource';
 import type { StatusChannel } from '../ports/statusChannel';
 
@@ -26,7 +27,8 @@ export type LoadContentCommand =
   | { kind: 'url'; url: string; readMode: ReadMode }
   | { kind: 'text'; text: string; readMode: ReadMode }
   | { kind: 'video'; url: string }
-  | { kind: 'pdf'; source: PdfSource; readMode: ReadMode; selection: PdfSelection };
+  | { kind: 'pdf'; source: PdfSource; readMode: ReadMode; selection: PdfSelection }
+  | { kind: 'paper'; input: string };
 
 export interface LoadedContent {
   text: string;
@@ -37,6 +39,8 @@ export interface LoadedContent {
    * everything downstream can cite a page without knowing the source kind.
    */
   pages: DocumentPage[];
+  /** The layered brief, when the source was a research paper. */
+  paper: PaperBrief | null;
 }
 
 /**
@@ -66,6 +70,7 @@ export class LoadContentUseCase {
       sources: retrieved.sources ?? [],
       videoSource: retrieved.videoSource ?? null,
       pages: retrieved.pages ?? singlePage(retrieved.text),
+      paper: retrieved.paper ?? null,
     };
   }
 
@@ -121,7 +126,20 @@ export class LoadContentUseCase {
     return this.gateway.extractPdf(base64Data, command.readMode, command.selection);
   }
 
-  private async retrieve(command: LoadContentCommand) {
+  /**
+   * A paper arrives as a brief, not as text. What is narrated by default is
+   * the briefing layer; the view offers the others one at a time.
+   */
+  private async retrievePaper(input: string): Promise<RetrievedContent> {
+    const paper = await this.gateway.briefPaper(input);
+    return {
+      text: briefingScript(paper, 'briefing'),
+      sources: [{ uri: paper.paper.absUrl, title: paper.paper.title }],
+      paper,
+    };
+  }
+
+  private async retrieve(command: LoadContentCommand): Promise<RetrievedContent> {
     switch (command.kind) {
       case 'url':
         return this.gateway.fetchArticle(command.url, command.readMode);
@@ -137,6 +155,9 @@ export class LoadContentUseCase {
 
       case 'pdf':
         return this.retrievePdf(command);
+
+      case 'paper':
+        return this.retrievePaper(command.input);
     }
   }
 }
@@ -149,6 +170,8 @@ function describeWork(command: LoadContentCommand): string {
       return 'Analyzing video...';
     case 'pdf':
       return `${READ_MODE_ACTION[command.readMode]} PDF...`;
+    case 'paper':
+      return 'Reading the paper and writing your brief...';
     case 'text':
       return command.readMode === 'full' ? 'Preparing text...' : `${READ_MODE_ACTION[command.readMode]} text...`;
   }

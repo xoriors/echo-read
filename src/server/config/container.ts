@@ -2,6 +2,7 @@ import { BrowserlessArticleFetcher } from '../adapters/outbound/article/browserl
 import { FallbackArticleFetcher } from '../adapters/outbound/article/fallbackArticleFetcher';
 import { HttpArticleFetcher } from '../adapters/outbound/article/httpArticleFetcher';
 import { JinaArticleFetcher } from '../adapters/outbound/article/jinaArticleFetcher';
+import { ArxivPaperSource } from '../adapters/outbound/arxiv/arxivPaperSource';
 import { GeminiClientProvider } from '../adapters/outbound/gemini/geminiClient';
 import { DEFAULT_TEXT_MODELS, GeminiContentAnalyzer } from '../adapters/outbound/gemini/geminiContentAnalyzer';
 import { DEFAULT_TTS_MODELS, GeminiSpeechSynthesizer } from '../adapters/outbound/gemini/geminiSpeechSynthesizer';
@@ -10,6 +11,7 @@ import { migrate } from '../adapters/outbound/sqlite/migrations';
 import { SqliteDatabaseProvider } from '../adapters/outbound/sqlite/sqliteDatabase';
 import { SqliteStudyRepository } from '../adapters/outbound/sqlite/sqliteStudyRepository';
 import type { Logger } from '../application/ports/logger';
+import { BriefPaperUseCase } from '../application/usecases/briefPaper';
 import { AnalyzeVideoUseCase } from '../application/usecases/analyzeVideo';
 import { ReadArticleUseCase } from '../application/usecases/readArticle';
 import { ReadPdfUseCase } from '../application/usecases/readPdf';
@@ -32,6 +34,7 @@ export interface ServerContainer {
     analyzeVideo: AnalyzeVideoUseCase;
     summarizeText: SummarizeTextUseCase;
     readPdf: ReadPdfUseCase;
+    briefPaper: BriefPaperUseCase;
     speakText: SpeakTextUseCase;
     buildStudyPack: BuildStudyPackUseCase;
     checkExplanation: CheckExplanationUseCase;
@@ -101,6 +104,7 @@ export function createServerContainer(config: ServerConfig): ServerContainer {
       analyzeVideo: new AnalyzeVideoUseCase(analyzer),
       summarizeText: new SummarizeTextUseCase(analyzer),
       readPdf: new ReadPdfUseCase(analyzer),
+      briefPaper: new BriefPaperUseCase(new ArxivPaperSource(logger), analyzer, logger),
       speakText: new SpeakTextUseCase(synthesizer),
       buildStudyPack: new BuildStudyPackUseCase(analyzer, logger),
       checkExplanation: new CheckExplanationUseCase(analyzer, logger),

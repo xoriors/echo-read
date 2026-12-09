@@ -2,6 +2,7 @@ import type { PdfSelection, SourceKind } from '../domain/contentSource';
 import type { AppErrorCode } from '../domain/errors';
 import type { GroundingSource } from '../domain/groundingSource';
 import type { DocumentPage } from '../domain/page';
+import type { PaperBrief } from '../domain/paperBrief';
 import type { ReadMode, SummaryMode } from '../domain/readMode';
 import type { ExplanationFeedback } from '../domain/explanationFeedback';
 import type { Flashcard, QuizItem } from '../domain/studyPack';
@@ -18,6 +19,7 @@ export const API_ROUTES = {
   fetchArticle: '/api/fetch-article',
   analyzeVideo: '/api/analyze-video',
   summarizeText: '/api/summarize-text',
+  briefPaper: '/api/brief-paper',
   extractPdf: '/api/extract-pdf',
   generateSpeech: '/api/generate-speech',
   studyPack: '/api/study-pack',
@@ -39,6 +41,14 @@ export interface FetchArticleRequest {
 export interface AnalyzeVideoRequest {
   url: string;
 }
+
+export interface BriefPaperRequest {
+  /** An arXiv, alphaXiv or Hugging Face Papers link, or a bare arXiv id. */
+  input: string;
+}
+
+/** The brief itself; see `shared/domain/paperBrief`. */
+export type BriefPaperResponse = PaperBrief;
 
 export interface SummarizeTextRequest {
   text: string;
