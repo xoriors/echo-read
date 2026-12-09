@@ -96,22 +96,24 @@ export function PaperPanel({
         </p>
       </Layer>
 
-      <Layer title="Takeaways" layer="takeaways" loadedLayer={loadedLayer} onListen={onListen}>
-        <div className="space-y-5">
-          {TAKEAWAY_GROUPS.filter((group) => brief[group].length > 0).map((group) => (
-            <div key={group}>
-              <h4 className="text-lg font-semibold text-chrome mb-2">{TAKEAWAY_GROUP_LABEL[group]}</h4>
-              <ul className="list-disc pl-6 space-y-2 text-secondary" style={bodyStyle}>
-                {brief[group].map((point, index) => (
-                  <li key={index}>
-                    {point.text} <Citations brief={brief} point={point} />
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
-        </div>
-      </Layer>
+      {TAKEAWAY_GROUPS.some((group) => brief[group].length > 0) && (
+        <Layer title="Takeaways" layer="takeaways" loadedLayer={loadedLayer} onListen={onListen}>
+          <div className="space-y-5">
+            {TAKEAWAY_GROUPS.filter((group) => brief[group].length > 0).map((group) => (
+              <div key={group}>
+                <h4 className="text-lg font-semibold text-chrome mb-2">{TAKEAWAY_GROUP_LABEL[group]}</h4>
+                <ul className="list-disc pl-6 space-y-2 text-secondary" style={bodyStyle}>
+                  {brief[group].map((point, index) => (
+                    <li key={index}>
+                      {point.text} <Citations brief={brief} point={point} />
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </Layer>
+      )}
 
       {brief.sectionNotes.length > 0 && (
         <Layer title="Section by section" layer="sections" loadedLayer={loadedLayer} onListen={onListen}>

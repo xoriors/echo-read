@@ -54,7 +54,13 @@ export function parseArxivId(input: string): ArxivId | null {
   const host = url.hostname.replace(/^www\./, '');
   if (!PAPER_HOSTS.includes(host)) return null;
 
-  const path = decodeURIComponent(url.pathname).replace(/\.pdf$/i, '');
+  let path: string;
+  try {
+    path = decodeURIComponent(url.pathname).replace(/\.pdf$/i, '');
+  } catch {
+    // A malformed escape is not a paper, and must not surface as a crash.
+    return null;
+  }
   return matchInside(path);
 }
 

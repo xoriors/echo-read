@@ -58,7 +58,7 @@ for (const [input, id, version] of ids) {
   const parsed = parseArxivId(input);
   check(parsed?.id === id && parsed?.version === version, `reads ${JSON.stringify(input)} as ${id}${version ? `v${version}` : ''}`);
 }
-for (const input of ['', 'hello', 'https://example.com/abs/2512.24601', 'https://arxiv.org/list/cs.CL/new', '12512.24601', 'https://huggingface.co/papers']) {
+for (const input of ['https://arxiv.org/abs/%E0%A4%A', '', 'hello', 'https://example.com/abs/2512.24601', 'https://arxiv.org/list/cs.CL/new', '12512.24601', 'https://huggingface.co/papers']) {
   check(parseArxivId(input) === null, `rejects ${JSON.stringify(input)}`);
 }
 check(
@@ -82,7 +82,7 @@ const setup = parsed.sections.find((s) => s.id === 'S2.SS1')!;
 check(method.number === '2' && method.title === 'Method' && method.level === 1, 'section number and title are split');
 check(setup.number === '2.1' && setup.level === 2, 'subsections are level 2');
 check(method.text.includes('t_{n+1}=2t_{n}') && !method.text.includes('We train for 3 epochs'), 'a section’s text stops where its subsection starts');
-check(setup.text.includes('Table 1: Hyperparameters.') && !setup.text.includes('0.001'), 'table captions stay, table cells go');
+check(setup.text.includes('Table 1: Hyperparameters.') && setup.text.includes('lr | 0.001'), `tables keep their caption and their cells, as rows (${JSON.stringify(setup.text)})`);
 check(!parsed.sections.some((s) => s.text.includes('Ebbinghaus')), 'references are not read as text');
 check(parsed.sections.find((s) => s.id === 'A1')!.number === 'Appendix A', 'appendices keep their label');
 check(!parsed.sections.at(-1)!.text.includes('Report an issue'), 'the page footer is not part of the last appendix');
@@ -244,6 +244,42 @@ check(
   ),
   'a brief without a TL;DR is an error',
 );
+
+// Reviewer findings: HTML fetch failing falls through to the PDF, and an
+// older pinned version does not take the latest version's metadata.
+{
+  class FlakyHtml extends FakeSource {
+    async html(): Promise<PaperHtml | null> {
+      throw new Error('arXiv HTML timed out');
+    }
+  }
+  const source = new FlakyHtml({ record, pdf: 'JVBERi0x' });
+  const brief = await new BriefPaperUseCase(source, new ScriptedAnalyzer(JSON.stringify(reply)), silent).execute({ input: '2512.24601' });
+  check(brief.readFrom === 'pdf' && source.pdfRequests === 1, 'an HTML fetch that fails falls back to the PDF');
+}
+{
+  const latest = { ...record!, title: 'Renamed In v3', latestVersion: 3 };
+  const brief = await new BriefPaperUseCase(
+    new FakeSource({ record: latest, html: { html: FIXTURE, version: 1 } }),
+    new ScriptedAnalyzer(JSON.stringify(reply)),
+    silent,
+  ).execute({ input: 'arxiv.org/abs/2512.24601v1' });
+  check(brief.paper.version === 1 && brief.paper.title === 'Spaced Retrieval for Language Models', 'a pinned older version keeps its own title, not the latest version’s');
+}
+{
+  const { readCapped } = await import('../src/server/adapters/outbound/arxiv/arxivPaperSource');
+  let pulled = 0;
+  const endless = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      pulled++;
+      controller.enqueue(new Uint8Array(1024));
+    },
+  });
+  const capped = await readCapped(new Response(endless), 10_000).then(() => 'read', (error: Error) => error.message);
+  check(/too large/.test(capped) && pulled < 20, `an oversized PDF is refused while streaming (${pulled} chunks read)`);
+  const small = await readCapped(new Response(new Uint8Array([1, 2, 3])), 10_000);
+  check(small.length === 3, 'a PDF under the limit is read whole');
+}
 
 check(authorLine(['A', 'B', 'C', 'D']) === 'A et al.', 'long author lists are shortened for the ear');
 
