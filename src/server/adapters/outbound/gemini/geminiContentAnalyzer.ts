@@ -7,24 +7,14 @@ import type {
 import type { Logger } from '../../../application/ports/logger';
 import type { GeminiClientProvider } from './geminiClient';
 import { mapGeminiError } from './geminiErrorMapper';
+import { DEFAULT_TEXT_MODELS_BY_TASK } from './geminiModels';
 import { callWithModelFallback } from './modelFallback';
 
-export const DEFAULT_TEXT_MODEL = 'gemini-2.5-flash';
+/** The first choice for study packs, recorded on each pack as the model that built it. */
+export const DEFAULT_TEXT_MODEL = DEFAULT_TEXT_MODELS_BY_TASK.study[0];
 
-/**
- * Tried in order when the preferred model is overloaded, roughly best-first:
- * a same-class model from the next generation, then a lighter one that is
- * cheaper to serve and so less likely to be saturated.
- *
- * Every entry was checked against `generateContent` rather than taken from
- * `models.list` — that listing still advertises retired names such as
- * `gemini-2.5-flash-lite`, which answers 404.
- */
-export const DEFAULT_TEXT_MODELS: readonly string[] = [
-  DEFAULT_TEXT_MODEL,
-  'gemini-3-flash-preview',
-  'gemini-flash-lite-latest',
-];
+/** The general-purpose chain; each job's own chain lives in `geminiModels`. */
+export const DEFAULT_TEXT_MODELS: readonly string[] = DEFAULT_TEXT_MODELS_BY_TASK.reading;
 
 interface GroundingChunk {
   web?: { uri?: string; title?: string };

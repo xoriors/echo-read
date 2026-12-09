@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 
 import { ConfigurationError } from '../../shared/domain/errors';
+import { TEXT_TASKS, textModelsVariable, type TextTask } from '../adapters/outbound/gemini/geminiModels';
 
 export interface ServerConfig {
   port: number;
@@ -23,6 +24,8 @@ export interface ServerConfig {
   reminderSecret?: string;
   /** Preference order for text generation; empty means "use the built-in list". */
   geminiTextModels: string[];
+  /** Per-job overrides, from `GEMINI_<JOB>_MODELS` (e.g. `GEMINI_BRIEF_MODELS`). */
+  geminiTaskModels: Partial<Record<TextTask, string[]>>;
   /** Preference order for speech; empty means "use the built-in list". */
   geminiTtsModels: string[];
 }
@@ -105,6 +108,9 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
     vapidSubject: readSecret(env, 'VAPID_SUBJECT') ?? 'mailto:noreply@echo-read.fly.dev',
     reminderSecret: readSecret(env, 'REMINDER_SECRET'),
     geminiTextModels: readModelList(env, 'GEMINI_TEXT_MODELS'),
+    geminiTaskModels: Object.fromEntries(
+      TEXT_TASKS.map((task) => [task, readModelList(env, textModelsVariable(task))]).filter(([, models]) => models.length > 0),
+    ),
     geminiTtsModels: readModelList(env, 'GEMINI_TTS_MODELS'),
   };
 }
