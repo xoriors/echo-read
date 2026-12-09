@@ -6,8 +6,7 @@
  * fixed brief and `/api/generate-speech` records what it was asked to say. What
  * is under test is the client — the tab, the panel and the player wiring.
  */
-import { existsSync, mkdirSync } from 'node:fs';
-import { readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import JSZip from 'jszip';
 import { chromium } from 'playwright-core';
 
@@ -556,6 +555,45 @@ async function openApp(viewport) {
   await page.keyboard.press('Escape');
   check(await page.getByRole('dialog', { name: /^Presentation:/ }).count() === 0, 'Escape closes the presentation');
   check((await card.getAttribute('aria-label')).startsWith('Slide 3 of 3'), 'and the deck stays on the card it was showing');
+
+  // The explainer video: voiced slide by slide, drawn as it plays, exported as a file.
+  const savedSpeechBytes = speechBytes;
+  speechBytes = 24_000 * 2 * 3; // three seconds a slide, so the animation has room
+  const voicedBefore = spoken.length;
+  await slides.getByRole('button', { name: 'Watch video' }).click();
+  const film = page.getByRole('dialog', { name: /^Explainer video:/ });
+  await film.getByRole('button', { name: 'Pause' }).waitFor({ timeout: 30_000 });
+  check(spoken.slice(voicedBefore).length === 3 && spoken.slice(voicedBefore).every((said) => DECK.slides.some((slide) => slide.narration === said)), 'the video voices each slide once');
+  const scrubber = film.getByRole('slider', { name: 'Position in the video' });
+  const length = Number(await scrubber.getAttribute('max'));
+  check(Math.abs(length - (4 + 3 * 3.6 + 3.5)) < 0.3, 'it lasts the title, every slide as long as its voice, and the end');
+  await page.waitForTimeout(700);
+  check(Number(await scrubber.inputValue()) > 0.3, 'and plays');
+  await film.getByRole('button', { name: 'Pause' }).click();
+  const frameAt = async (seconds, name) => {
+    await scrubber.fill(seconds.toFixed(1));
+    await page.waitForTimeout(250);
+    if (SCREENSHOTS) await page.screenshot({ path: `${SCREENSHOTS}/${name}.png` });
+    return film.locator('canvas').evaluate((canvas) => canvas.toDataURL().length);
+  };
+  const titleFrame = await frameAt(2.5, 'video-title');
+  const methodFrame = await frameAt(4 + 3.6 + 2.2, 'video-diagram');
+  const resultsFrame = await frameAt(4 + 7.2 + 2.6, 'video-chart');
+  check(titleFrame > 10_000 && methodFrame !== titleFrame && resultsFrame !== methodFrame, 'scrubbing draws each scene');
+  check(await film.locator('canvas').evaluate((canvas) => { const row = canvas.getContext('2d').getImageData(800, 700, 1000, 1).data; for (let i = 0; i < row.length; i += 4) if (row[i] === 0x25 && row[i + 1] === 0x63 && row[i + 2] === 0xeb) return true; return false; }), 'the results scene draws the table as bars');
+  await page.keyboard.press('c');
+  check((await film.getByRole('button', { name: 'Captions' }).getAttribute('aria-pressed')) === 'false', 'C turns captions off');
+  const [film_download] = await Promise.all([
+    page.waitForEvent('download', { timeout: 240_000 }),
+    film.getByRole('button', { name: 'MP4' }).click(),
+  ]);
+  const filmBytes = readFileSync(await film_download.path());
+  check(film_download.suggestedFilename().startsWith('2512.00001 Spaced Retrieval') && /\.(mp4|webm)$/.test(film_download.suggestedFilename()), 'the video downloads as a file named after the paper');
+  check(filmBytes.length > 20_000 && (filmBytes.subarray(4, 8).toString() === 'ftyp' || filmBytes[0] === 0x1a), 'and is a real video file');
+  check(spoken.slice(voicedBefore).length === 3, 'without voicing the slides again');
+  await page.keyboard.press('Escape');
+  check(await film.count() === 0, 'Escape closes the video');
+  speechBytes = savedSpeechBytes;
 
   await slides.getByRole('tab', { name: /^Slide 1:/ }).click();
   const heardBefore = spoken.length;

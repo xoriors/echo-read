@@ -4,6 +4,7 @@ import { ApiClient } from '../adapters/outbound/http/apiClient';
 import { HttpContentGateway } from '../adapters/outbound/http/httpContentGateway';
 import { HttpPaperGateway } from '../adapters/outbound/http/httpPaperGateway';
 import { HttpSpeechGateway } from '../adapters/outbound/http/httpSpeechGateway';
+import type { SpeechGateway } from '../application/ports/speechGateway';
 import { HttpStudyGateway } from '../adapters/outbound/http/httpStudyGateway';
 import { DEFAULT_VOICE, NARRATION_VOICES } from '../../shared/domain/voice';
 import { BroadcastStatusChannel } from '../adapters/outbound/status/broadcastStatusChannel';
@@ -35,6 +36,8 @@ export interface AppContainer {
   paperDecks: PaperDeckRepository;
   status: StatusChannel;
   voices: readonly string[];
+  /** Speech on its own, for voicing a paper's explainer video. */
+  speech: SpeechGateway;
 }
 
 /**
@@ -71,5 +74,6 @@ export function createAppContainer(): AppContainer {
     paperDecks: new LocalStoragePaperDeckRepository(),
     status,
     voices: NARRATION_VOICES,
+    speech,
   };
 }

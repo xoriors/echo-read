@@ -11,6 +11,8 @@ import { Citations } from './citations';
 import { LazyDiagram } from './LazyDiagram';
 import { FigureBody, NavButton } from './PaperFigures';
 import { ExportStatus, ExportTools, PaperPresentation } from './PaperPresentation';
+import { PaperVideo } from './PaperVideo';
+import { useContainer } from '../../ContainerContext';
 
 /** A swipe shorter than this is a tap or a wobble, not a turn of the card. */
 const SWIPE_PX = 50;
@@ -40,6 +42,9 @@ interface PaperSlidesProps {
 export const PaperSlides = memo(function PaperSlides({ brief, progress, preparing, playing, onListen, onTogglePlay }: PaperSlidesProps): React.JSX.Element {
   const { deck, making, error, make } = usePaperDeck(brief);
   const exporter = useDeckExport(brief, deck);
+  const { player } = useContainer();
+  /** The voice the video is recorded in, while it is open. */
+  const [watching, setWatching] = useState<string | null>(null);
   const [chosen, setChosen] = useState(0);
   /** The page the presentation opened on, while it is open. */
   const [presenting, setPresenting] = useState<number | null>(null);
@@ -123,6 +128,17 @@ export const PaperSlides = memo(function PaperSlides({ brief, progress, preparin
           </button>
           <button
             type="button"
+            onClick={() => setWatching(player.getSnapshot().voice)}
+            className="flex items-center gap-2 px-3 py-1.5 rounded-md text-sm font-semibold border bg-raised hover:bg-raised-hover border-line-strong text-fg"
+            title="A short narrated explainer video of the slides, downloadable as MP4"
+          >
+            <span className="w-4 h-4 inline-flex [&>svg]:w-4 [&>svg]:h-4">
+              <PlayIcon />
+            </span>
+            Watch video
+          </button>
+          <button
+            type="button"
             onClick={() => onListen(deck, index)}
             aria-pressed={listening}
             aria-busy={listening && preparing}
@@ -188,6 +204,8 @@ export const PaperSlides = memo(function PaperSlides({ brief, progress, preparin
         <summary className="cursor-pointer text-muted text-sm">What the voice says on this slide</summary>
         <p className="mt-2 leading-relaxed">{slide.narration}</p>
       </details>
+
+      {watching !== null && <PaperVideo brief={brief} deck={deck} voice={watching} onClose={() => setWatching(null)} />}
 
       {presenting !== null && (
         <PaperPresentation
