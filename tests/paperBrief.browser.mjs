@@ -88,6 +88,32 @@ const FIGURES = [
     },
   ];
 
+const DECK = {
+  slides: [
+    {
+      title: 'Models forget early context',
+      points: ['Facts seen early are lost by the end', 'Re-reading everything costs tokens'],
+      narration: 'Spaced Retrieval for Language Models starts from a familiar failure: long-context models lose facts they saw early.',
+      sectionIds: ['S1'], figure: null, diagram: null,
+    },
+    {
+      title: 'Revisit on a doubling schedule',
+      points: ['Intervals double after a success', 'A failure resets the interval'],
+      narration: 'The method revisits earlier chunks on a doubling schedule, and resets after a miss.',
+      sectionIds: ['S2'], figure: null,
+      diagram: { title: 'Spaced retrieval', mermaid: 'flowchart LR\n  Q["Query"] --> R["Retrieve chunk"]\n  R --> S["Schedule next revisit"]\n  S --> R' },
+    },
+    {
+      title: 'Twelve points better',
+      points: ['Wins on all four benchmarks', 'Same token budget'],
+      narration: 'Across four benchmarks it gains twelve points on average at the same cost.',
+      sectionIds: ['S3'], figure: FIGURES[3], diagram: null,
+    },
+  ],
+  figureNotes: { 'S1.F1': 'Spaced retrieval stays accurate as inputs grow, while massed retrieval collapses past 128K tokens.' },
+  madeAt: '2026-12-09T05:00:00Z',
+};
+
 const DISCOVERY = {
   generatedAt: new Date().toISOString(),
   ranked: true,
@@ -165,6 +191,13 @@ async function openApp(viewport) {
     r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ figures: FIGURES }) }),
   );
 
+  const slideRequests = [];
+  await page.route('**/api/papers/slides', async (r) => {
+    slideRequests.push(JSON.parse(r.request().postData() ?? '{}'));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(DECK) });
+  });
+
   const askRequests = [];
   await page.route('**/api/papers/ask', async (r) => {
     const body = JSON.parse(r.request().postData() ?? '{}');
@@ -237,12 +270,12 @@ async function openApp(viewport) {
 
   await page.goto(`${BASE}/tests/pages/mobileLayout.html`);
   await page.waitForSelector('[role="tab"]');
-  return { page, briefRequests, spoken, discoverRequests, list, askRequests };
+  return { page, briefRequests, spoken, discoverRequests, list, askRequests, slideRequests };
 }
 
 // --- Desktop -----------------------------------------------------------------
 {
-  const { page, briefRequests, spoken, askRequests } = await openApp({ width: 1100, height: 900 });
+  const { page, briefRequests, spoken, askRequests, slideRequests } = await openApp({ width: 1100, height: 900 });
 
   await page.locator('[role="tab"]', { hasText: 'Paper' }).click();
   const input = page.getByLabel('Paper link or arXiv id');
@@ -407,6 +440,65 @@ async function openApp(viewport) {
   check(spoken.some((said) => said.includes('It beats massed retrieval') && !said.includes('[S3]') && !said.includes('fn main')), 'without citations or code read aloud');
   await page.getByRole('button', { name: 'Stop', exact: true }).click();
 
+  // Slides: made on request, swiped or keyed through, heard card by card.
+  const slides = page.locator('section[aria-label="Slides"]');
+  await slides.scrollIntoViewIfNeeded();
+  check(slideRequests.length === 0, 'slides are not made until the reader asks');
+  await slides.getByRole('button', { name: 'Make slides' }).click();
+  check(await slides.getByRole('button', { name: /Making slides/ }).count() === 1, 'making slides shows that it is working');
+  const card = slides.locator('[aria-roledescription="slide"]');
+  await card.waitFor();
+  check(slideRequests[0].paper === '2512.00001v2', 'slides are made for this paper version');
+  check((await card.getAttribute('aria-label')) === 'Slide 1 of 3: Models forget early context', 'the deck opens on its first card');
+  check((await card.getByRole('link', { name: '§1', exact: true }).getAttribute('href')) === 'https://arxiv.org/html/2512.00001v2#S1', 'each card links to the sections it rests on');
+
+  check(
+    (await gallery.getByRole('button', { name: /^Open Figure 1/ }).innerText()).includes('collapses past 128K'),
+    'the figures gallery now explains each figure in plain English',
+  );
+  await gallery.getByRole('button', { name: /^Open Figure 1/ }).click();
+  check((await page.getByRole('dialog', { name: 'Figure 1' }).innerText()).includes('In plain English: Spaced retrieval stays accurate'), 'and so does the viewer');
+  await page.keyboard.press('Escape');
+
+  await card.focus();
+  await page.keyboard.press('ArrowRight');
+  check((await card.getAttribute('aria-label')).startsWith('Slide 2 of 3'), 'the arrow keys turn the cards');
+  await card.locator('figure[aria-label="Diagram: Spaced retrieval"] canvas').first().waitFor({ timeout: 30_000 });
+  check(true, 'a method card draws its diagram');
+  if (SCREENSHOTS) {
+    const settings = page.getByRole('button', { name: /Settings/ });
+    if ((await settings.getAttribute('aria-expanded')) === 'true') await settings.click();
+    await page.waitForTimeout(800);
+    await slides.evaluate((node) => node.scrollIntoView({ block: 'start' }));
+    await page.screenshot({ path: `${SCREENSHOTS}/paper-slides.png` });
+  }
+  // A swipe left turns to the next card.
+  const cardBox = await card.boundingBox();
+  await page.mouse.move(cardBox.x + cardBox.width - 40, cardBox.y + 30);
+  await page.mouse.down();
+  await page.mouse.move(cardBox.x + 40, cardBox.y + 30, { steps: 5 });
+  await page.mouse.up();
+  check((await card.getAttribute('aria-label')).startsWith('Slide 3 of 3'), 'a swipe turns the card');
+  check((await card.locator('td').filter({ hasText: '84.9 ± 0.3' }).count()) === 1, "a results card shows the paper's own table");
+  if (SCREENSHOTS) {
+    await slides.evaluate((node) => node.scrollIntoView({ block: 'start' }));
+    await page.screenshot({ path: `${SCREENSHOTS}/paper-slides-results.png` });
+  }
+
+  await slides.getByRole('tab', { name: /^Slide 1:/ }).click();
+  const heardBefore = spoken.length;
+  await slides.getByRole('button', { name: 'Listen to slides' }).click();
+  await page.waitForTimeout(400);
+  check(spoken.slice(heardBefore).some((said) => said.startsWith('Spaced Retrieval for Language Models starts')), 'Listen speaks the deck from the first card');
+  check(await page.locator('section[aria-label="Now reading"]').count() === 0, 'the deck follows the voice itself, with no second copy of the script');
+  const heardFirst = spoken.length;
+  await slides.getByRole('button', { name: 'Next slide' }).click();
+  await page.waitForTimeout(400);
+  check(spoken.slice(heardFirst).some((said) => said.startsWith('The method revisits')), 'turning a card while listening moves the voice to it');
+  await page.waitForFunction(() => document.querySelector('[aria-roledescription="slide"]')?.getAttribute('aria-label')?.startsWith('Slide 2'));
+  check(true, 'and the deck shows the card being heard');
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+
   // The library keeps the brief, so reopening needs no new request.
   await page.reload();
   await page.waitForSelector('[role="tab"]');
@@ -415,6 +507,7 @@ async function openApp(viewport) {
   await page.waitForSelector('article[aria-label="Paper brief"]');
   check(briefRequests.length === 1, 'reopening a paper from history shows its brief without asking again');
   check(await page.locator('article[aria-label="Answer"]').count() === 3, 'and its conversation is still there');
+  check(await page.locator('[aria-roledescription="slide"]').count() === 1 && slideRequests.length === 1, 'and its slides, without making them again');
 
   await page.close();
 }

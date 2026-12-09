@@ -7,12 +7,15 @@ import {
   type DiscoverPapersResponse,
   type PaperFiguresRequest,
   type PaperFiguresResponse,
+  type PaperSlidesRequest,
+  type PaperSlidesResponse,
   type ReadingListAddRequest,
   type ReadingListPaperRequest,
   type ReadingListResponse,
 } from '../../../../shared/contracts/api';
 import type { PaperBrief, PaperFigure } from '../../../../shared/domain/paperBrief';
 import type { PaperChatTurn } from '../../../../shared/domain/paperChat';
+import type { PaperDeck } from '../../../../shared/domain/paperSlides';
 import type { DiscoveryRequest, DiscoveryResult, ReadingListItem } from '../../../../shared/domain/paperDiscovery';
 import type { PaperGateway } from '../../../application/ports/paperGateway';
 import { ApiClient, CONTENT_RETRY_POLICY, type RetryPolicy } from './apiClient';
@@ -83,6 +86,11 @@ export class HttpPaperGateway implements PaperGateway {
 
   async ask(request: AskPaperRequest): Promise<PaperChatTurn> {
     return (await this.api.post<AskPaperResponse>(API_ROUTES.askPaper, request, ASK_RETRY_POLICY)).answer;
+  }
+
+  /** One model call, as a question is: tried once more, not five times. */
+  slides(paper: string): Promise<PaperDeck> {
+    return this.api.post<PaperSlidesResponse>(API_ROUTES.paperSlides, { paper } satisfies PaperSlidesRequest, ASK_RETRY_POLICY);
   }
 
   figures(paper: string): Promise<PaperFigure[]> {

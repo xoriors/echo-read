@@ -15,6 +15,8 @@ import { HighlightedText } from './HighlightedText';
 import { CitationLink, Citations } from './papers/citations';
 import { PaperChat } from './papers/PaperChat';
 import { PaperFigures } from './papers/PaperFigures';
+import { PaperSlides } from './papers/PaperSlides';
+import type { PaperDeck } from '../../../../../shared/domain/paperSlides';
 import { chatKey } from '../../../../domain/paperChats';
 import { BookmarkIcon, DownloadIcon, LinkIcon, LoaderIcon, PlayIcon } from './icons';
 
@@ -50,6 +52,9 @@ interface PaperPanelProps {
   /** The chat answer the player holds (by its time), if any. */
   listeningTo: string | null;
   onListenAnswer: (turn: PaperChatTurn) => void;
+  /** Progress (0–1) through the slides' script while they are being heard; null otherwise. */
+  slidesProgress: number | null;
+  onListenSlides: (deck: PaperDeck, fromSlide: number) => void;
   fontSize: number;
   linkCopied: boolean;
   onListen: (layer: BriefLayer) => void;
@@ -72,6 +77,8 @@ export function PaperPanel({
   readAlong,
   listeningTo,
   onListenAnswer,
+  slidesProgress,
+  onListenSlides,
   fontSize,
   linkCopied,
   onListen,
@@ -134,6 +141,14 @@ export function PaperPanel({
           {brief.summary}
         </p>
       </Layer>
+
+      <PaperSlides
+        key={`slides:${chatKey(brief)}`}
+        brief={brief}
+        progress={slidesProgress}
+        preparing={slidesProgress !== null && preparing}
+        onListen={onListenSlides}
+      />
 
       <PaperFigures key={`figures:${chatKey(brief)}`} brief={brief} />
 

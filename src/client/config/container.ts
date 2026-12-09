@@ -9,9 +9,11 @@ import { DEFAULT_VOICE, NARRATION_VOICES } from '../../shared/domain/voice';
 import { BroadcastStatusChannel } from '../adapters/outbound/status/broadcastStatusChannel';
 import { LocalStorageLibraryRepository } from '../adapters/outbound/storage/localStorageLibraryRepository';
 import { LocalStoragePaperChatRepository } from '../adapters/outbound/storage/localStoragePaperChatRepository';
+import { LocalStoragePaperDeckRepository } from '../adapters/outbound/storage/localStoragePaperDeckRepository';
 import { CardSpeaker } from '../application/cardSpeaker';
 import { NarrationPlayer } from '../application/narrationPlayer';
 import type { PaperChatRepository } from '../application/ports/paperChatRepository';
+import type { PaperDeckRepository } from '../application/ports/paperDeckRepository';
 import type { PaperGateway } from '../application/ports/paperGateway';
 import type { StatusChannel } from '../application/ports/statusChannel';
 import { LoadContentUseCase } from '../application/usecases/loadContent';
@@ -29,6 +31,8 @@ export interface AppContainer {
   papers: PaperGateway;
   /** Conversations with papers, kept between visits. */
   paperChats: PaperChatRepository;
+  /** Decks made for papers, kept between visits. */
+  paperDecks: PaperDeckRepository;
   status: StatusChannel;
   voices: readonly string[];
 }
@@ -64,6 +68,7 @@ export function createAppContainer(): AppContainer {
     library: new LibraryService(new LocalStorageLibraryRepository()),
     papers: new HttpPaperGateway(api),
     paperChats: new LocalStoragePaperChatRepository(),
+    paperDecks: new LocalStoragePaperDeckRepository(),
     status,
     voices: NARRATION_VOICES,
   };

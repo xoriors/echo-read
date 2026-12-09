@@ -1,4 +1,4 @@
-import React, { Component, Suspense, lazy, memo, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import React, { memo, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 
 import type { PaperBrief } from '../../../../../../shared/domain/paperBrief';
 import {
@@ -7,33 +7,12 @@ import {
   PAPER_CHAT_ACTION_INFO,
   splitCitations,
   type PaperChatTurn,
-  type PaperDiagram,
 } from '../../../../../../shared/domain/paperChat';
 import { usePaperChat } from '../../hooks/usePaperChat';
 import { LoaderIcon, PlayIcon } from '../icons';
 import { Citations } from './citations';
-import { CODE_BLOCK_CLASS, DiagramSource } from './DiagramSource';
-
-// Excalidraw is over a megabyte; it is fetched the first time a diagram is shown.
-// One retry covers a dropped connection; a chunk that is gone for good (an
-// old tab after a deploy) falls to the boundary below and shows the source.
-const DiagramView = lazy(() => import('./DiagramView').catch(() => import('./DiagramView')));
-
-/** Shows a diagram's source when the drawing code cannot load, instead of taking the page down. */
-class DiagramBoundary extends Component<{ diagram: PaperDiagram; children: ReactNode }, { failed: boolean }> {
-  state = { failed: false };
-
-  static getDerivedStateFromError(): { failed: boolean } {
-    return { failed: true };
-  }
-
-  render(): ReactNode {
-    if (!this.state.failed) return this.props.children;
-    return (
-      <DiagramSource diagram={this.props.diagram} note="The diagram view could not load; reload the page to try again. Its source:" />
-    );
-  }
-}
+import { CODE_BLOCK_CLASS } from './DiagramSource';
+import { LazyDiagram } from './LazyDiagram';
 
 interface PaperChatProps {
   brief: PaperBrief;
@@ -209,19 +188,7 @@ function Answer({
     <article className="rounded-2xl rounded-bl-sm bg-raised/60 border border-line px-4 py-3 space-y-3" aria-label="Answer">
       {turn.deep && <p className="text-xs font-semibold uppercase tracking-wider text-blue-300">Thought harder</p>}
       <AnswerText brief={brief} text={turn.text} />
-      {turn.diagram && (
-        <DiagramBoundary diagram={turn.diagram}>
-          <Suspense
-            fallback={
-              <p className="text-muted text-sm" role="status">
-                Loading the diagram…
-              </p>
-            }
-          >
-            <DiagramView diagram={turn.diagram} />
-          </Suspense>
-        </DiagramBoundary>
-      )}
+      {turn.diagram && <LazyDiagram diagram={turn.diagram} />}
       <button
         type="button"
         onClick={onListen}

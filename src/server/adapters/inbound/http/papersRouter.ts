@@ -7,6 +7,7 @@ import {
   type BriefPaperResponse,
   type DiscoverPapersResponse,
   type PaperFiguresResponse,
+  type PaperSlidesResponse,
   type ReadingListResponse,
 } from '../../../../shared/contracts/api';
 import { parseArxivId } from '../../../../shared/domain/arxiv';
@@ -15,6 +16,7 @@ import type { PaperBriefQueue } from '../../../application/paperBriefQueue';
 import type { ReadingListRepository } from '../../../application/ports/readingListRepository';
 import type { AskPaperUseCase } from '../../../application/usecases/askPaper';
 import type { PaperFiguresUseCase } from '../../../application/usecases/paperFigures';
+import type { PaperSlidesUseCase } from '../../../application/usecases/paperSlides';
 import type { DiscoverPapersUseCase } from '../../../application/usecases/discoverPapers';
 import { isPaperChatAction } from '../../../../shared/domain/paperChat';
 import { route } from './errorMiddleware';
@@ -28,6 +30,7 @@ export interface PapersUseCases {
   briefQueue: PaperBriefQueue;
   askPaper: AskPaperUseCase;
   paperFigures: PaperFiguresUseCase;
+  paperSlides: PaperSlidesUseCase;
 }
 
 /**
@@ -36,7 +39,7 @@ export interface PapersUseCases {
  * Like the study routes, every reading-list route works from the signed owner
  * cookie, never from an id the client sends.
  */
-export function papersRouter({ discoverPapers, readingList, briefQueue, askPaper, paperFigures }: PapersUseCases): Router {
+export function papersRouter({ discoverPapers, readingList, briefQueue, askPaper, paperFigures, paperSlides }: PapersUseCases): Router {
   const router = Router();
   const now = (): string => new Date().toISOString();
 
@@ -112,6 +115,15 @@ export function papersRouter({ discoverPapers, readingList, briefQueue, askPaper
       const paper = (request.body as Record<string, unknown> | null)?.paper;
       const figures = await paperFigures.execute({ paper: typeof paper === 'string' ? paper : '' });
       response.json({ figures } satisfies PaperFiguresResponse);
+    }),
+  );
+
+  router.post(
+    API_ROUTES.paperSlides,
+    route(async (request, response) => {
+      const paper = (request.body as Record<string, unknown> | null)?.paper;
+      const deck = await paperSlides.execute({ paper: typeof paper === 'string' ? paper : '' });
+      response.json(deck satisfies PaperSlidesResponse);
     }),
   );
 

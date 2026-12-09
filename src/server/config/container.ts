@@ -27,6 +27,7 @@ import type { Logger } from '../application/ports/logger';
 import { AskPaperUseCase } from '../application/usecases/askPaper';
 import { BriefPaperUseCase } from '../application/usecases/briefPaper';
 import { PaperFiguresUseCase } from '../application/usecases/paperFigures';
+import { PaperSlidesUseCase } from '../application/usecases/paperSlides';
 import { AnalyzeVideoUseCase } from '../application/usecases/analyzeVideo';
 import { ReadArticleUseCase } from '../application/usecases/readArticle';
 import { ReadPdfUseCase } from '../application/usecases/readPdf';
@@ -52,6 +53,7 @@ export interface ServerContainer {
     briefPaper: BriefPaperUseCase;
     askPaper: AskPaperUseCase;
     paperFigures: PaperFiguresUseCase;
+    paperSlides: PaperSlidesUseCase;
     discoverPapers: DiscoverPapersUseCase;
     speakText: SpeakTextUseCase;
     buildStudyPack: BuildStudyPackUseCase;
@@ -145,6 +147,8 @@ export function createServerContainer(config: ServerConfig): ServerContainer {
       briefPaper,
       askPaper,
       paperFigures: new PaperFiguresUseCase(paperSource),
+      // A deck is a brief-sized read of the whole paper: the brief's model and effort.
+      paperSlides: new PaperSlidesUseCase(paperSource, briefAnalyzer, logger),
       discoverPapers: new DiscoverPapersUseCase([new HuggingFaceDailyFeed(), new ArxivListingFeed()], rankingAnalyzer, logger),
       speakText: new SpeakTextUseCase(synthesizer),
       buildStudyPack: new BuildStudyPackUseCase(studyAnalyzer, logger),

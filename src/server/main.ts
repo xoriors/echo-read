@@ -20,7 +20,7 @@ async function main(): Promise<void> {
       pushSender,
       reminderSecret: config.reminderSecret,
     },
-    papers: { discoverPapers: useCases.discoverPapers, readingList, briefQueue, askPaper: useCases.askPaper, paperFigures: useCases.paperFigures },
+    papers: { discoverPapers: useCases.discoverPapers, readingList, briefQueue, askPaper: useCases.askPaper, paperFigures: useCases.paperFigures, paperSlides: useCases.paperSlides },
   });
 
   // Briefs a stopped machine left half written are picked up again. Storage

@@ -1,3 +1,5 @@
+import type { PaperDeck } from './paperSlides';
+
 /**
  * A paper, read for someone who does not have time to read it.
  *
@@ -235,9 +237,14 @@ function spokenHeading(brief: PaperBrief, note: SectionNote): string {
  *
  * Citations become links back to the paper, which is the point of keeping it.
  * Figures are not part of the brief (they are read from the paper on demand),
- * so a caller that has them passes them in.
+ * so a caller that has them passes them in, with their plain-English notes
+ * and the paper's slides when those have been made.
  */
-export function briefToMarkdown(brief: PaperBrief, figures: readonly PaperFigure[] = []): string {
+export function briefToMarkdown(
+  brief: PaperBrief,
+  figures: readonly PaperFigure[] = [],
+  deck: Pick<PaperDeck, 'slides' | 'figureNotes'> | null = null,
+): string {
   const { paper } = brief;
   const lines: string[] = [];
   const cite = (ids: readonly string[]): string => {
@@ -278,9 +285,20 @@ export function briefToMarkdown(brief: PaperBrief, figures: readonly PaperFigure
     for (const figure of figures) {
       const name = figureName(figure);
       lines.push(`- **[${name}](${figure.url})**: ${figure.caption.replace(/\s+/g, ' ')}`);
+      const note = deck?.figureNotes[figure.id];
+      if (note) lines.push(`  *In plain English:* ${note}`);
       lines.push(...figure.images.map((image, index) => `  ![${name}${figure.images.length > 1 ? ` (${index + 1})` : ''}](${image})`));
     }
     lines.push('');
+  }
+
+  if (deck && deck.slides.length > 0) {
+    lines.push('## Slides', '');
+    deck.slides.forEach((slide, index) => {
+      lines.push(`### ${index + 1}. ${slide.title}${cite(slide.sectionIds)}`, '');
+      lines.push(...slide.points.map((point) => `- ${point}`), '');
+      lines.push(`> ${slide.narration}`, '');
+    });
   }
 
   if (brief.keyTerms.length > 0) {
