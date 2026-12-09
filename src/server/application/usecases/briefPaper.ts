@@ -251,18 +251,16 @@ function metadataOf(
   hasHtml: boolean,
 ): PaperMetadata {
   // The API record describes the latest version; its prose only fits a read
-  // of that version. An older pinned version takes its own HTML's metadata.
-  const current =
-    record && (paper.version === null || record.latestVersion === null || paper.version === record.latestVersion)
-      ? record
-      : null;
+  // of that version. A pinned version that is not known to be the latest takes
+  // only its own HTML's metadata, never the newer title, authors or abstract.
+  const current = record && (paper.version === null || paper.version === record.latestVersion) ? record : null;
   return {
     arxivId: paper.id,
     version: paper.version,
-    title: current?.title || parsed?.title || record?.title || `arXiv:${paper.id}`,
-    authors: current?.authors.length ? current.authors : parsed?.authors.length ? parsed.authors : (record?.authors ?? []),
+    title: current?.title || parsed?.title || `arXiv:${versioned(paper)}`,
+    authors: current?.authors.length ? current.authors : (parsed?.authors ?? []),
     published: record?.published ?? null,
-    abstract: current?.abstract || parsed?.abstract || record?.abstract || '',
+    abstract: current?.abstract || parsed?.abstract || '',
     primaryCategory: record?.primaryCategory ?? null,
     absUrl: arxivLinks.abs(paper),
     pdfUrl: arxivLinks.pdf(paper),
