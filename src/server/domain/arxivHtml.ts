@@ -156,6 +156,7 @@ interface FigureNode {
  */
 function figuresOf(body: string, boundaries: Boundary[]): ParsedFigure[] {
   const articleEnd = indexOrEnd(body, /<\/article>/i);
+  const spans = sectionSpansOf(body, boundaries);
   const figures: ParsedFigure[] = [];
 
   const visit = (node: FigureNode): void => {
@@ -192,7 +193,7 @@ function figuresOf(body: string, boundaries: Boundary[]): ParsedFigure[] {
       kind,
       label,
       caption: captionText,
-      sectionId: sectionAt(boundaries, node.start),
+      sectionId: sectionContaining(spans, node.start),
       sources: [...new Set(sources)],
       rows: kind === 'table' ? tableRowsOf(content) : [],
       lines: kind === 'algorithm' ? algorithmLinesOf(content) : [],
@@ -231,27 +232,75 @@ function withoutChildren(body: string, node: FigureNode): string {
   return own + body.slice(cursor, node.end);
 }
 
-function sectionAt(boundaries: Boundary[], index: number): string | null {
-  let current: Boundary | undefined;
-  for (const boundary of boundaries) {
-    if (boundary.index > index) break;
-    current = boundary;
+type SectionSpan = { start: number; end: number; id: string | null };
+
+/** Where each outline section (or skipped one, with no id) opens and closes. */
+function sectionSpansOf(body: string, boundaries: Boundary[]): SectionSpan[] {
+  const byIndex = new Map(boundaries.map((boundary) => [boundary.index, boundary]));
+  const open: Array<{ start: number; boundary: Boundary | undefined }> = [];
+  const spans: SectionSpan[] = [];
+  const close = (entry: { start: number; boundary: Boundary | undefined }, end: number): void => {
+    if (entry.boundary) spans.push({ start: entry.start, end, id: entry.boundary.id });
+  };
+  for (const match of body.matchAll(/<(\/?)section\b[^>]*>/gi)) {
+    if (!match[1]) open.push({ start: match.index!, boundary: byIndex.get(match.index!) });
+    else {
+      const entry = open.pop();
+      if (entry) close(entry, match.index!);
+    }
   }
-  return current?.id ?? null;
+  open.forEach((entry) => close(entry, body.length));
+  return spans;
 }
 
+/** The innermost section still open at a position: a figure after a subsection closes belongs to its parent. */
+function sectionContaining(spans: SectionSpan[], index: number): string | null {
+  let innermost: SectionSpan | undefined;
+  for (const span of spans) {
+    if (span.start <= index && index < span.end && (!innermost || span.start > innermost.start)) innermost = span;
+  }
+  return innermost?.id ?? null;
+}
+
+/**
+ * A table as a grid: a cell spanning rows or columns is repeated into every
+ * position it covers, so later values stay under their own headers.
+ */
 function tableRowsOf(content: string): string[][] {
   const rows: string[][] = [];
+  // Cells carried down from a rowspan above, by column: what, and for how many more rows.
+  const carried: Array<{ text: string; rows: number } | undefined> = [];
   for (const row of content.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)) {
     const cells: string[] = [];
-    for (const cell of row[1].matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)) {
-      cells.push(displayLine(cell[1]));
-      if (cells.length === MAX_TABLE_COLUMNS) break;
+    const fillCarried = (): void => {
+      while (cells.length < MAX_TABLE_COLUMNS && carried[cells.length]) {
+        const above = carried[cells.length]!;
+        cells.push(above.text);
+        carried[cells.length - 1] = above.rows > 1 ? { text: above.text, rows: above.rows - 1 } : undefined;
+      }
+    };
+    for (const cell of row[1].matchAll(/<t[dh]\b([^>]*)>([\s\S]*?)<\/t[dh]>/gi)) {
+      fillCarried();
+      const text = displayLine(cell[2]);
+      const columns = spanOf(cell[1], 'colspan');
+      const below = spanOf(cell[1], 'rowspan') - 1;
+      for (let i = 0; i < columns && cells.length < MAX_TABLE_COLUMNS; i++) {
+        if (below > 0) carried[cells.length] = { text, rows: below };
+        cells.push(text);
+      }
+      if (cells.length >= MAX_TABLE_COLUMNS) break;
     }
+    fillCarried();
     if (cells.some((cell) => cell.length > 0)) rows.push(cells);
     if (rows.length === MAX_TABLE_ROWS) break;
   }
   return rows;
+}
+
+/** A cell's rowspan or colspan, 1 when absent; capped so a bad value cannot blow up the grid. */
+function spanOf(attributes: string, name: 'rowspan' | 'colspan'): number {
+  const value = Number.parseInt(attributeOf(attributes, name) ?? '1', 10);
+  return Number.isFinite(value) && value > 1 ? Math.min(value, name === 'colspan' ? MAX_TABLE_COLUMNS : MAX_TABLE_ROWS) : 1;
 }
 
 function algorithmLinesOf(content: string): string[] {

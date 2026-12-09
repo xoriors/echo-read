@@ -135,7 +135,7 @@ export function PaperPanel({
         </p>
       </Layer>
 
-      <PaperFigures key={chatKey(brief)} brief={brief} />
+      <PaperFigures key={`figures:${chatKey(brief)}`} brief={brief} />
 
       {TAKEAWAY_GROUPS.some((group) => brief[group].length > 0) && (
         <Layer title="Takeaways" layer="takeaways" loadedLayer={loadedLayer} preparing={preparing} onListen={onListen}>
@@ -225,7 +225,7 @@ export function PaperPanel({
 
       {readAlong?.placement === 'chat' && <ReadAlongPanel readAlong={readAlong} fontSize={fontSize} />}
 
-      <PaperChat brief={brief} listeningTo={listeningTo} preparing={preparing} onListen={onListenAnswer} />
+      <PaperChat key={`chat:${chatKey(brief)}`} brief={brief} listeningTo={listeningTo} preparing={preparing} onListen={onListenAnswer} />
 
       <footer className="text-sm text-subtle space-y-1 border-t border-line pt-4">
         <p>AI-generated brief. Check anything you rely on against the paper.</p>

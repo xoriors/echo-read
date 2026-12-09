@@ -130,6 +130,15 @@ check(
   }
   check(refused, 'audio that is not 16-bit PCM is refused, not played as noise');
 }
+{
+  let refused = false;
+  try {
+    normalizeSpeechAudio(wav([]).toString('base64'), 'audio/wav');
+  } catch {
+    refused = true;
+  }
+  check(refused, 'a WAV with no samples is refused, so the next model is tried');
+}
 check(rateFromMimeType('audio/L16;rate=16000') === 16_000 && rateFromMimeType('audio/wav') === TARGET_SAMPLE_RATE, 'the rate is read from the MIME type');
 check(resample(Int16Array.from([0, 100]), 12_000, 24_000).join() === '0,50,100,100', 'upsampling interpolates');
 

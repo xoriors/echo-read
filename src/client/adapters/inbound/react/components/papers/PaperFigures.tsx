@@ -46,7 +46,8 @@ export const PaperFigures = memo(function PaperFigures({ brief }: { brief: Paper
   const shown = useMemo(() => (filter === 'all' ? figures : figures.filter((figure) => figure.kind === filter)), [figures, filter]);
   const visible = expanded ? shown : shown.slice(0, PREVIEW_COUNT);
 
-  if (brief.readFrom === 'pdf') {
+  // Read from the PDF and still no figures: say where they can be seen.
+  if (brief.readFrom === 'pdf' && !loading && figures.length === 0) {
     return (
       <section aria-label="Figures and tables" className="space-y-2">
         <h3 className="text-2xl font-bold text-fg">Figures and tables</h3>

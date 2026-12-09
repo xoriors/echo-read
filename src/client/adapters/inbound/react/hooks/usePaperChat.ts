@@ -14,43 +14,53 @@ export interface PaperChatState {
   clear: () => void;
 }
 
+/** Questions still out, by paper: a reader who leaves a paper and comes back sees it still waiting. */
+const inFlight = new Map<string, Promise<unknown>>();
+
 /**
  * One paper's conversation: loaded from storage when the paper opens, saved
  * after every turn, and sent back with each question so follow-ups make sense.
+ * The component that uses this is keyed by paper, so each paper starts fresh.
  */
 export function usePaperChat(brief: PaperBrief): PaperChatState {
   const { papers, paperChats } = useContainer();
   const key = chatKey(brief);
   const [turns, setTurns] = useState<PaperChatTurn[]>(() => chatFor(paperChats.read(), key));
-  const [pending, setPending] = useState(false);
+  const [pending, setPending] = useState(() => inFlight.has(key));
   const [error, setError] = useState<string | null>(null);
-  // The paper the latest request was for, so an answer that lands after the
-  // reader moved to another paper is not written into the wrong conversation.
-  const current = useRef(key);
+  const mounted = useRef(true);
 
   useEffect(() => {
-    // The first paper was read by the initial state; only a change reads again.
-    if (current.current === key) return;
-    current.current = key;
-    setTurns(chatFor(paperChats.read(), key));
-    setPending(false);
-    setError(null);
+    mounted.current = true;
+    // A question asked before the reader left and came back: wait for it here too.
+    const waiting = inFlight.get(key);
+    if (waiting) {
+      const settle = (): void => {
+        if (!mounted.current) return;
+        setTurns(chatFor(paperChats.read(), key));
+        setPending(false);
+      };
+      // Its failure is the asking view's to report; here it only ends the wait.
+      waiting.then(settle, settle);
+    }
+    return () => {
+      mounted.current = false;
+    };
   }, [key, paperChats]);
 
   const save = useCallback(
-    (forKey: string, next: PaperChatTurn[]) => {
-      paperChats.write(withChat(paperChats.read(), forKey, next, new Date().toISOString()));
-      if (current.current === forKey) setTurns(next);
+    (next: PaperChatTurn[]) => {
+      paperChats.write(withChat(paperChats.read(), key, next, new Date().toISOString()));
+      if (mounted.current) setTurns(next);
     },
-    [paperChats],
+    [key, paperChats],
   );
 
   const ask = useCallback(
     async (question: string, action?: PaperChatAction, deep = false) => {
       const text = questionFor(question, action);
-      if (!text || pending) return;
+      if (!text || pending || inFlight.has(key)) return;
 
-      const forKey = key;
       const asked: PaperChatTurn = {
         role: 'user',
         text,
@@ -58,30 +68,34 @@ export function usePaperChat(brief: PaperBrief): PaperChatState {
         ...(deep ? { deep } : {}),
         at: new Date().toISOString(),
       };
-      const history = turns.slice(-MAX_CHAT_HISTORY_TURNS).map(({ role, text: said }) => ({ role, text: said }));
-      const withQuestion = [...turns, asked];
-      save(forKey, withQuestion);
+      // Built on what is stored now, not on this tab's copy: another tab may
+      // have added to the conversation since it was loaded here.
+      const before = chatFor(paperChats.read(), key);
+      const history = before.slice(-MAX_CHAT_HISTORY_TURNS).map(({ role, text: said }) => ({ role, text: said }));
+      save([...before, asked]);
       setPending(true);
       setError(null);
 
+      const request = papers.ask({ paper: key, question: text, action, history, deep });
+      inFlight.set(key, request);
       try {
-        const answer = await papers.ask({ paper: forKey, question: text, action, history, deep });
+        const answer = await request;
         // Added to the conversation as it stands now, not as it stood when the
-        // question went out: it may have been cleared, or grown in the
-        // meantime after the reader left this paper and came back.
-        const latest = chatFor(paperChats.read(), forKey);
+        // question went out: it may have been cleared, or grown, meanwhile.
+        const latest = chatFor(paperChats.read(), key);
         const stillAsked = latest.some((turn) => turn.role === 'user' && turn.at === asked.at && turn.text === asked.text);
-        if (stillAsked) save(forKey, [...latest, answer]);
+        if (stillAsked) save([...latest, answer]);
       } catch (failure) {
-        if (current.current === forKey) setError(messageOf(failure, 'The question could not be answered.'));
+        if (mounted.current) setError(messageOf(failure, 'The question could not be answered.'));
       } finally {
-        if (current.current === forKey) setPending(false);
+        if (inFlight.get(key) === request) inFlight.delete(key);
+        if (mounted.current) setPending(false);
       }
     },
-    [key, paperChats, papers, pending, save, turns],
+    [key, paperChats, papers, pending, save],
   );
 
-  const clear = useCallback(() => save(key, []), [key, save]);
+  const clear = useCallback(() => save([]), [save]);
 
   return { turns, pending, error, ask, clear };
 }

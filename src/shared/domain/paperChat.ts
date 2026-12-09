@@ -84,19 +84,28 @@ export function splitCitations(text: string): Array<{ text: string } | { section
 /** Keeps only citations to sections that exist; an emptied marker disappears with its leading space. */
 export function keepKnownCitations(text: string, known: ReadonlySet<string>): { text: string; dropped: number } {
   let dropped = 0;
-  const cleaned = text.replace(CITATION_WITH_SPACE, (marker, ids: string) => {
-    const all = ids.split(',').map((id) => id.trim());
-    const kept = all.filter((id) => known.has(id));
-    dropped += all.length - kept.length;
-    // The character matched before the bracket: kept as it was, unless the
-    // marker goes and it is only a space. A newline before a citation is
-    // structure (a paragraph break) and survives either way.
-    const lead = marker.startsWith('[') ? '' : marker[0];
-    if (kept.length === 0) return HORIZONTAL_SPACE.test(lead) ? '' : lead;
-    return `${lead}[${kept.join(', ')}]`;
-  });
+  const cleanProse = (prose: string): string =>
+    prose.replace(CITATION_WITH_SPACE, (marker, ids: string) => {
+      const all = ids.split(',').map((id) => id.trim());
+      const kept = all.filter((id) => known.has(id));
+      dropped += all.length - kept.length;
+      // The character matched before the bracket: kept as it was, unless the
+      // marker goes and it is only a space. A newline before a citation is
+      // structure (a paragraph break) and survives either way.
+      const lead = marker.startsWith('[') ? '' : marker[0];
+      if (kept.length === 0) return HORIZONTAL_SPACE.test(lead) ? '' : lead;
+      return `${lead}[${kept.join(', ')}]`;
+    });
+  // Code is left as written: `state[A1]` in a sketch is an index, not a citation.
+  const cleaned = text
+    .split(CODE_SPANS)
+    .map((piece, index) => (index % 2 === 1 ? piece : cleanProse(piece)))
+    .join('');
   return { text: cleaned, dropped };
 }
+
+/** Fenced blocks (an unclosed one runs to the end) and inline code, captured so split keeps them. */
+const CODE_SPANS = /(```[\s\S]*?(?:```|$)|`[^`\n]*`)/;
 
 /**
  * The answer as it should be heard: no citation markers, and code replaced by

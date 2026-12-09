@@ -26,10 +26,15 @@ class ExpiringCache<T> {
       return hit.value;
     }
 
-    const value = load();
+    return this.put(key, load());
+  }
+
+  /** Remembers a value under a key, as a load would. */
+  put(key: string, value: Promise<T>): Promise<T> {
+    this.entries.delete(key);
     this.entries.set(key, { value, at: this.now() });
     // Only a real answer is remembered. A failure is not, and neither is a
-    // null: the arXiv adapter answers null for a 5xx or a rate limit as well
+    // null: the arXiv API answers null for a refused record request as well
     // as for "no such thing", so a passing refusal must not stick for an hour.
     const forget = (): void => {
       if (this.entries.get(key)?.value === value) this.entries.delete(key);
@@ -75,11 +80,27 @@ export class CachingPaperSource implements PaperSource {
   }
 
   record(paper: ArxivId): Promise<ArxivRecord | null> {
-    return this.records.get(versionedId(paper), () => this.inner.record(paper));
+    // The record is the paper's latest whatever version was asked for.
+    return this.records.get(paper.id, () => this.inner.record(paper));
   }
 
   html(paper: ArxivId): Promise<PaperHtml | null> {
-    return this.htmls.get(versionedId(paper), () => this.inner.html(paper));
+    const key = versionedId(paper);
+    const value = this.htmls.get(key, () => this.inner.html(paper));
+    if (paper.version == null) {
+      // A brief asked by bare id is then asked about, and its figures read, by
+      // the version it was served: the same page, so it is kept under both.
+      value.then(
+        (html) => {
+          if (html?.version != null) {
+            const pinned = versionedId({ id: paper.id, version: html.version });
+            if (pinned !== key) void this.htmls.put(pinned, Promise.resolve(html));
+          }
+        },
+        () => undefined,
+      );
+    }
+    return value;
   }
 
   pdf(paper: ArxivId): Promise<string | null> {

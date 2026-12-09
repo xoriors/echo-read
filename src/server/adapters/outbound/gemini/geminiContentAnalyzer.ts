@@ -71,11 +71,14 @@ export class GeminiContentAnalyzer implements ContentAnalyzer {
         // The answer matters more than the effort setting: ask again without
         // it, and remember not to send that level to that model again.
         const levelKey = `${model}:${thinking}`;
+        // Decided once, before the call: a concurrent call that sent the same
+        // level and was refused must still get its retry.
+        const sentThinking = Boolean(thinking) && !this.rejectsLevel.has(levelKey);
         let response;
         try {
-          response = await request(!this.rejectsLevel.has(levelKey));
+          response = await request(sentThinking);
         } catch (error) {
-          if (!thinking || this.rejectsLevel.has(levelKey) || !rejectsThinking(error)) throw error;
+          if (!sentThinking || !rejectsThinking(error)) throw error;
           this.rejectsLevel.add(levelKey);
           this.logger.warn('Model rejected the thinking level; retrying without it', { model, thinking });
           response = await request(false);

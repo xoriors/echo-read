@@ -51,6 +51,14 @@ check(
 }
 check(keepKnownCitations('See [1] and [Table 2].', new Set()).text === 'See [1] and [Table 2].', 'other brackets are left alone');
 {
+  const answer = 'Index it [S9]:\n```python\nstate[A1] = 0\n```\nThen `x[S9]` stays.';
+  const cleaned = keepKnownCitations(answer, new Set());
+  check(
+    cleaned.text === 'Index it:\n```python\nstate[A1] = 0\n```\nThen `x[S9]` stays.' && cleaned.dropped === 1,
+    `code is left as written (${JSON.stringify(cleaned.text)})`,
+  );
+}
+{
   const turn: PaperChatTurn = {
     role: 'assistant',
     text: 'It retrieves in steps [S2.SS1].\n\n- First, embed\n- Then rank\n\n```python\nprint(1)\n```',
