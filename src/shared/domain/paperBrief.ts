@@ -234,10 +234,8 @@ function spokenHeading(brief: PaperBrief, note: SectionNote): string {
  * The brief as Markdown, for keeping in notes.
  *
  * Citations become links back to the paper, which is the point of keeping it.
- */
-/**
- * The brief as Markdown. Figures are not part of the brief (they are read
- * from the paper on demand), so a caller that has them passes them in.
+ * Figures are not part of the brief (they are read from the paper on demand),
+ * so a caller that has them passes them in.
  */
 export function briefToMarkdown(brief: PaperBrief, figures: readonly PaperFigure[] = []): string {
   const { paper } = brief;

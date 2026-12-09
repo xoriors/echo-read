@@ -4,6 +4,7 @@ import {
   FIGURE_KINDS,
   FIGURE_KIND_LABEL,
   figureName,
+  sectionById,
   type PaperBrief,
   type PaperFigure,
   type PaperFigureKind,
@@ -210,6 +211,7 @@ function FigureViewer({
   const figure = figures[index];
   const name = figureName(figure);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const isFirst = index === 0;
   const isLast = index === figures.length - 1;
   const move = (delta: number): void => {
@@ -224,23 +226,43 @@ function FigureViewer({
     return () => before?.focus();
   }, []);
 
-  const onKeyDown = (event: React.KeyboardEvent): void => {
-    if (event.key === 'Escape') onClose();
-    else if (event.key === 'ArrowLeft') move(-1);
-    else if (event.key === 'ArrowRight') move(1);
-    else return;
-    event.preventDefault();
-  };
+  // Keys are heard on the document, not the overlay: a click on the image or
+  // caption, or a Next button that turns disabled under the pointer, leaves
+  // focus on the page body, and the viewer must still close and move.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Tab') return keepFocusInside(event);
+      if (event.key === 'Escape') onClose();
+      else if (event.key === 'ArrowLeft') move(-1);
+      else if (event.key === 'ArrowRight') move(1);
+      else return;
+      event.preventDefault();
+    };
+    // A modal dialog keeps Tab inside it, wrapping at either end.
+    const keepFocusInside = (event: KeyboardEvent): void => {
+      const dialog = dialogRef.current;
+      const focusable = [...(dialog?.querySelectorAll<HTMLElement>('a[href], button:not([disabled])') ?? [])];
+      if (!dialog || focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement;
+      if (dialog.contains(active) && active !== (event.shiftKey ? first : last)) return;
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  });
 
   return (
     <div
       className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-2 sm:p-6"
-      // Above the sticky player (z-30) and the drawer (z-40).
+      // Above the sticky player (z-30) and the drawer's backdrop (z-40).
       style={{ position: 'fixed', inset: 0, zIndex: 50, background: 'rgba(0, 0, 0, 0.8)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
       onClick={(event) => event.target === event.currentTarget && onClose()}
-      onKeyDown={onKeyDown}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label={name}
@@ -275,7 +297,7 @@ function FigureViewer({
           <p className="text-secondary leading-relaxed whitespace-pre-line">{figure.caption}</p>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
             <ExternalLink href={figure.url}>Open in the paper</ExternalLink>
-            {figure.sectionId && (
+            {figure.sectionId && sectionById(brief, figure.sectionId) && (
               <span className="text-muted">
                 In
                 <Citations brief={brief} sectionIds={[figure.sectionId]} />
