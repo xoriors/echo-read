@@ -292,6 +292,9 @@ export default function App(): React.JSX.Element {
       });
 
       if (entry.paper) {
+        // Nothing plays, so whatever the previous document's player last
+        // announced must not stay on screen.
+        setStatus('');
         setLoadedLayer('briefing');
         await player.load(entry.text, { autoplay: false });
         return;

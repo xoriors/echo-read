@@ -59,9 +59,11 @@ export class BriefPaperUseCase {
 
     // The record is a nicety (date, category, latest version); the HTML is
     // the paper. Losing the first must not cost the second.
+    // arXiv failing to serve the HTML is treated like having none: the PDF
+    // is still worth trying, and fails loudly on its own if arXiv is down.
     const [record, html] = await Promise.all([
       this.papers.record(requested).catch(() => null),
-      this.papers.html(requested),
+      this.papers.html(requested).catch(() => null),
     ]);
 
     const parsed = html ? parseArxivHtml(html.html) : null;
@@ -248,13 +250,19 @@ function metadataOf(
   parsed: ParsedPaperHtml | null,
   hasHtml: boolean,
 ): PaperMetadata {
+  // The API record describes the latest version; its prose only fits a read
+  // of that version. An older pinned version takes its own HTML's metadata.
+  const current =
+    record && (paper.version === null || record.latestVersion === null || paper.version === record.latestVersion)
+      ? record
+      : null;
   return {
     arxivId: paper.id,
     version: paper.version,
-    title: record?.title || parsed?.title || `arXiv:${paper.id}`,
-    authors: record?.authors.length ? record.authors : (parsed?.authors ?? []),
+    title: current?.title || parsed?.title || record?.title || `arXiv:${paper.id}`,
+    authors: current?.authors.length ? current.authors : parsed?.authors.length ? parsed.authors : (record?.authors ?? []),
     published: record?.published ?? null,
-    abstract: record?.abstract || parsed?.abstract || '',
+    abstract: current?.abstract || parsed?.abstract || record?.abstract || '',
     primaryCategory: record?.primaryCategory ?? null,
     absUrl: arxivLinks.abs(paper),
     pdfUrl: arxivLinks.pdf(paper),

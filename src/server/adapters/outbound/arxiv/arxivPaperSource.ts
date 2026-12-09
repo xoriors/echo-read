@@ -45,11 +45,7 @@ export class ArxivPaperSource implements PaperSource {
     if (response.status === 404) return null;
     if (!response.ok) throw new UpstreamError(`arXiv refused the PDF (HTTP ${response.status}).`, 502);
 
-    const bytes = Buffer.from(await response.arrayBuffer());
-    if (bytes.length > MAX_PDF_BYTES) {
-      throw new ContentUnavailableError('This paper has no HTML version and its PDF is too large to read.');
-    }
-    return bytes.toString('base64');
+    return (await readCapped(response, MAX_PDF_BYTES)).toString('base64');
   }
 
   private async get(url: string): Promise<Response> {
@@ -64,4 +60,35 @@ export class ArxivPaperSource implements PaperSource {
       throw new UpstreamError('Could not reach arXiv. Please try again.', 502);
     }
   }
+}
+
+/**
+ * The body, refusing it the moment it passes `limit` rather than after the
+ * whole of an oversized PDF has been downloaded into memory.
+ */
+export async function readCapped(response: Response, limit: number): Promise<Buffer> {
+  const tooLarge = (): ContentUnavailableError =>
+    new ContentUnavailableError('This paper has no HTML version and its PDF is too large to read.');
+
+  if (Number(response.headers.get('content-length') ?? 0) > limit) {
+    await response.body?.cancel();
+    throw tooLarge();
+  }
+
+  const reader = response.body?.getReader();
+  if (!reader) return Buffer.alloc(0);
+
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > limit) {
+      await reader.cancel();
+      throw tooLarge();
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks);
 }

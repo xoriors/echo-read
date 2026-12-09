@@ -157,8 +157,9 @@ function stripNoise(html: string): string {
  * Plain text from a fragment of LaTeXML.
  *
  * Maths keeps its LaTeX source from `alttext`, which a model reads well and
- * which MathML's flattened text content mangles. Tables are dropped — they are
- * grids of numbers that read as noise — but their captions stay.
+ * which MathML's flattened text content mangles. Tables are kept as rows of
+ * cells separated by " | ": results often live only in a table, and a model
+ * that cannot see them cannot report them.
  */
 export function textOf(fragment: string): string {
   return decodeEntities(
@@ -167,13 +168,13 @@ export function textOf(fragment: string): string {
         const tex = attributeOf(attributes, 'alttext');
         return tex ? ` ${decodeEntities(tex)} ` : ' ';
       })
-      .replace(/<table\b[\s\S]*?<\/table>/gi, ' ')
+      .replace(/<\/t[dh]>/gi, ' | ')
       .replace(/<img\b[^>]*>/gi, ' ')
       .replace(/<(br|\/p|\/div|\/li|\/h[1-6]|\/figcaption|\/blockquote|\/tr)\b[^>]*>/gi, '\n')
       .replace(/<[^>]+>/g, ''),
   )
     .split('\n')
-    .map((line) => line.replace(/[ \t ]+/g, ' ').trim())
+    .map((line) => line.replace(/[ \t ]+/g, ' ').trim().replace(/\s*\|$/, ''))
     .filter((line, index, lines) => line.length > 0 || (index > 0 && lines[index - 1].length > 0))
     .join('\n')
     .trim();

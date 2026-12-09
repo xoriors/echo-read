@@ -287,8 +287,13 @@ async function openApp(viewport) {
   await page.locator('button', { hasText: 'Brief Me' }).click();
   await page.waitForSelector('article[aria-label="Paper brief"]');
 
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  check(overflow <= 0, `nothing overflows sideways on a phone (${overflow}px)`);
+  // Measured only with real styles: an unstyled page says nothing about the layout that ships.
+  if (existsSync(TAILWIND)) {
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    check(overflow <= 0, `nothing overflows sideways on a phone (${overflow}px)`);
+  } else {
+    console.log(`SKIP  phone overflow check: no Tailwind at ${TAILWIND} (run npm run test:assets)`);
+  }
   if (SCREENSHOTS) await page.locator('article[aria-label="Paper brief"]').screenshot({ path: `${SCREENSHOTS}/paper-phone.png` });
   await page.close();
 }
