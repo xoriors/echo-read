@@ -109,6 +109,14 @@ paper with no HTML rendering falls back to its PDF and gets a brief without
 links. Parsing lives in `server/domain/arxivHtml.ts`; arXiv itself is behind the
 `PaperSource` port.
 
+**The reading list is the queue.** `paper_reading_item` rows are both what a
+reader sees and the jobs `PaperBriefQueue` drains. The machine scales to zero
+when idle, so nothing about background work lives only in memory: a row left
+`preparing` by a stopped process is re-queued at the next boot, and a brief any
+reader already has is reused rather than paid for again. Discovery reads every
+`PaperFeed` in parallel and degrades — one feed down, or ranking unavailable,
+still returns a list and says what is missing.
+
 ## Adding things
 
 - **A new content source** — add a case to `LoadContentCommand`, a method on

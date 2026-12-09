@@ -2,6 +2,7 @@ import { AnimationFrameTicker } from '../adapters/outbound/audio/animationFrameT
 import { NARRATION_SAMPLE_RATE, WebAudioOutput } from '../adapters/outbound/audio/webAudioOutput';
 import { ApiClient } from '../adapters/outbound/http/apiClient';
 import { HttpContentGateway } from '../adapters/outbound/http/httpContentGateway';
+import { HttpPaperGateway } from '../adapters/outbound/http/httpPaperGateway';
 import { HttpSpeechGateway } from '../adapters/outbound/http/httpSpeechGateway';
 import { HttpStudyGateway } from '../adapters/outbound/http/httpStudyGateway';
 import { DEFAULT_VOICE, NARRATION_VOICES } from '../../shared/domain/voice';
@@ -9,6 +10,7 @@ import { BroadcastStatusChannel } from '../adapters/outbound/status/broadcastSta
 import { LocalStorageLibraryRepository } from '../adapters/outbound/storage/localStorageLibraryRepository';
 import { CardSpeaker } from '../application/cardSpeaker';
 import { NarrationPlayer } from '../application/narrationPlayer';
+import type { PaperGateway } from '../application/ports/paperGateway';
 import type { StatusChannel } from '../application/ports/statusChannel';
 import { LoadContentUseCase } from '../application/usecases/loadContent';
 import { LibraryService } from '../application/usecases/manageLibrary';
@@ -21,6 +23,8 @@ export interface AppContainer {
   cardSpeaker: CardSpeaker;
   player: NarrationPlayer;
   library: LibraryService;
+  /** Paper discovery and the reading list. */
+  papers: PaperGateway;
   status: StatusChannel;
   voices: readonly string[];
 }
@@ -54,6 +58,7 @@ export function createAppContainer(): AppContainer {
     cardSpeaker: new CardSpeaker(speech, cardAudio, status, DEFAULT_VOICE),
     player,
     library: new LibraryService(new LocalStorageLibraryRepository()),
+    papers: new HttpPaperGateway(api),
     status,
     voices: NARRATION_VOICES,
   };

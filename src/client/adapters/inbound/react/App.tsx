@@ -225,6 +225,49 @@ export default function App(): React.JSX.Element {
     }
   }, [controller.form, controller.pdfFile, fail, libraryService, loadContent, player, setStatus]);
 
+  /** Shows a brief that was written in the background, from the reading list. */
+  const handleOpenPaper = useCallback(
+    async (brief: PaperBrief) => {
+      setError(null);
+      setStudyPack(null);
+      player.reset();
+      const text = briefingScript(brief, 'briefing');
+      const sources = [{ uri: brief.paper.absUrl, title: brief.paper.title }];
+      const entry = libraryService.remember({
+        kind: 'paper',
+        title: brief.paper.title,
+        url: brief.paper.absUrl,
+        text,
+        sources,
+        videoSource: null,
+        paper: brief,
+      });
+      setOpenDocument({
+        kind: 'paper',
+        readMode: 'full',
+        learning: false,
+        title: entry.title,
+        text,
+        pages: [{ number: 1, text }],
+        sources,
+        videoSource: null,
+        url: entry.url,
+        shareLink: brief.paper.absUrl,
+        paper: brief,
+      });
+      setLoadedLayer('briefing');
+      await player.load(text, { autoplay: false });
+      document.querySelector('article[aria-label="Paper brief"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    },
+    [libraryService, player],
+  );
+
+  // A "briefs ready" notification opens `/?papers=reading-list`.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).has('papers')) controller.setKind('paper');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const handleOpenEntry = useCallback(
     async (entry: LibraryEntry) => {
       setLibraryOpen(false);
@@ -369,6 +412,7 @@ export default function App(): React.JSX.Element {
           busy={isFetching}
           canSubmit={isSubmittable(controller.form)}
           onSubmit={handleSubmit}
+          onOpenPaper={(brief) => void handleOpenPaper(brief)}
         />
 
         <StatusBanner status={status} error={error ?? narration.error} busy={isBusy} />

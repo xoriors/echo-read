@@ -3,6 +3,7 @@ import type { AppErrorCode } from '../domain/errors';
 import type { GroundingSource } from '../domain/groundingSource';
 import type { DocumentPage } from '../domain/page';
 import type { PaperBrief } from '../domain/paperBrief';
+import type { DiscoveryRequest, DiscoveryResult, ReadingListItem } from '../domain/paperDiscovery';
 import type { ReadMode, SummaryMode } from '../domain/readMode';
 import type { ExplanationFeedback } from '../domain/explanationFeedback';
 import type { Flashcard, QuizItem } from '../domain/studyPack';
@@ -20,6 +21,11 @@ export const API_ROUTES = {
   analyzeVideo: '/api/analyze-video',
   summarizeText: '/api/summarize-text',
   briefPaper: '/api/brief-paper',
+  discoverPapers: '/api/papers/discover',
+  readingList: '/api/papers/reading-list',
+  readingListAdd: '/api/papers/reading-list/add',
+  readingListRemove: '/api/papers/reading-list/remove',
+  readingListBrief: '/api/papers/reading-list/brief',
   extractPdf: '/api/extract-pdf',
   generateSpeech: '/api/generate-speech',
   studyPack: '/api/study-pack',
@@ -49,6 +55,22 @@ export interface BriefPaperRequest {
 
 /** The brief itself; see `shared/domain/paperBrief`. */
 export type BriefPaperResponse = PaperBrief;
+
+export type DiscoverPapersRequest = DiscoveryRequest;
+export type DiscoverPapersResponse = DiscoveryResult;
+
+export interface ReadingListResponse {
+  items: ReadingListItem[];
+}
+
+export interface ReadingListAddRequest {
+  papers: Array<{ arxivId: string; title: string }>;
+}
+
+/** Names one paper on the reader's list, for remove and brief. */
+export interface ReadingListPaperRequest {
+  arxivId: string;
+}
 
 export interface SummarizeTextRequest {
   text: string;

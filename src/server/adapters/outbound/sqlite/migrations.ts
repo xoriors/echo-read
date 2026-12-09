@@ -207,6 +207,31 @@ export const MIGRATIONS: readonly Migration[] = [
       CREATE INDEX push_subscription_owner_idx ON push_subscription (owner_id);
     `,
   },
+  {
+    id: 5,
+    name: 'paper_reading_list',
+    sql: `
+      -- Papers a reader picked to have briefed. The row is also the job: a
+      -- background worker claims 'queued' rows, so a restart part-way through
+      -- loses nothing — 'preparing' rows are put back in the queue at boot.
+      CREATE TABLE paper_reading_item (
+        owner_id    TEXT NOT NULL REFERENCES owner(id) ON DELETE CASCADE,
+        arxiv_id    TEXT NOT NULL,
+        title       TEXT NOT NULL,
+        status      TEXT NOT NULL CHECK (status IN ('queued', 'preparing', 'ready', 'failed')),
+        error       TEXT,
+        -- The finished brief, as JSON. Briefs do not depend on who asked, so
+        -- one written for anyone is reused for everyone.
+        brief       TEXT,
+        added_at    TEXT NOT NULL,
+        updated_at  TEXT NOT NULL,
+        seen_at     TEXT,
+        PRIMARY KEY (owner_id, arxiv_id)
+      );
+      CREATE INDEX paper_reading_item_queue_idx ON paper_reading_item (status, updated_at);
+      CREATE INDEX paper_reading_item_paper_idx ON paper_reading_item (arxiv_id, status);
+    `,
+  },
 ];
 
 const LEDGER = `

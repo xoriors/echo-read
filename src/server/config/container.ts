@@ -2,7 +2,13 @@ import { BrowserlessArticleFetcher } from '../adapters/outbound/article/browserl
 import { FallbackArticleFetcher } from '../adapters/outbound/article/fallbackArticleFetcher';
 import { HttpArticleFetcher } from '../adapters/outbound/article/httpArticleFetcher';
 import { JinaArticleFetcher } from '../adapters/outbound/article/jinaArticleFetcher';
+import { ArxivListingFeed } from '../adapters/outbound/arxiv/arxivListingFeed';
 import { ArxivPaperSource } from '../adapters/outbound/arxiv/arxivPaperSource';
+import { HuggingFaceDailyFeed } from '../adapters/outbound/huggingface/huggingFaceDailyFeed';
+import { SqliteReadingListRepository } from '../adapters/outbound/sqlite/sqliteReadingListRepository';
+import { PaperBriefQueue } from '../application/paperBriefQueue';
+import type { ReadingListRepository } from '../application/ports/readingListRepository';
+import { DiscoverPapersUseCase } from '../application/usecases/discoverPapers';
 import { GeminiClientProvider } from '../adapters/outbound/gemini/geminiClient';
 import { DEFAULT_TEXT_MODELS, GeminiContentAnalyzer } from '../adapters/outbound/gemini/geminiContentAnalyzer';
 import { DEFAULT_TTS_MODELS, GeminiSpeechSynthesizer } from '../adapters/outbound/gemini/geminiSpeechSynthesizer';
@@ -35,6 +41,7 @@ export interface ServerContainer {
     summarizeText: SummarizeTextUseCase;
     readPdf: ReadPdfUseCase;
     briefPaper: BriefPaperUseCase;
+    discoverPapers: DiscoverPapersUseCase;
     speakText: SpeakTextUseCase;
     buildStudyPack: BuildStudyPackUseCase;
     checkExplanation: CheckExplanationUseCase;
@@ -42,6 +49,9 @@ export interface ServerContainer {
   };
   studyRepository: StudyRepository;
   pushSender: PushSender;
+  /** The reading list, which is also the queue the brief worker drains. */
+  readingList: ReadingListRepository;
+  briefQueue: PaperBriefQueue;
 }
 
 /**
@@ -96,6 +106,10 @@ export function createServerContainer(config: ServerConfig): ServerContainer {
   const studyRepository = new SqliteStudyRepository(database);
   const pushSender = new VapidPushSender(config.vapidPrivateKey, config.vapidSubject, logger);
 
+  const briefPaper = new BriefPaperUseCase(new ArxivPaperSource(logger), analyzer, logger);
+  const readingList = new SqliteReadingListRepository(database);
+  const briefQueue = new PaperBriefQueue(readingList, briefPaper, pushSender, logger);
+
   return {
     logger,
     database,
@@ -104,7 +118,8 @@ export function createServerContainer(config: ServerConfig): ServerContainer {
       analyzeVideo: new AnalyzeVideoUseCase(analyzer),
       summarizeText: new SummarizeTextUseCase(analyzer),
       readPdf: new ReadPdfUseCase(analyzer),
-      briefPaper: new BriefPaperUseCase(new ArxivPaperSource(logger), analyzer, logger),
+      briefPaper,
+      discoverPapers: new DiscoverPapersUseCase([new HuggingFaceDailyFeed(), new ArxivListingFeed()], analyzer, logger),
       speakText: new SpeakTextUseCase(synthesizer),
       buildStudyPack: new BuildStudyPackUseCase(analyzer, logger),
       checkExplanation: new CheckExplanationUseCase(analyzer, logger),
@@ -112,5 +127,7 @@ export function createServerContainer(config: ServerConfig): ServerContainer {
     },
     studyRepository,
     pushSender,
+    readingList,
+    briefQueue,
   };
 }

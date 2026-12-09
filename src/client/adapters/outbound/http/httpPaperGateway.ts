@@ -1,0 +1,60 @@
+import {
+  API_ROUTES,
+  type BriefPaperResponse,
+  type DiscoverPapersRequest,
+  type DiscoverPapersResponse,
+  type ReadingListAddRequest,
+  type ReadingListPaperRequest,
+  type ReadingListResponse,
+} from '../../../../shared/contracts/api';
+import type { PaperBrief } from '../../../../shared/domain/paperBrief';
+import type { DiscoveryRequest, DiscoveryResult, ReadingListItem } from '../../../../shared/domain/paperDiscovery';
+import type { PaperGateway } from '../../../application/ports/paperGateway';
+import { ApiClient, CONTENT_RETRY_POLICY, type RetryPolicy } from './apiClient';
+
+/** List reads are polled; a failed poll is simply tried again on the next tick. */
+const LIST_RETRY_POLICY: RetryPolicy = {
+  attempts: 2,
+  rateLimitWaitSeconds: 5,
+  unavailableWaitSeconds: 5,
+  backoffStepMs: 1_000,
+};
+
+export class HttpPaperGateway implements PaperGateway {
+  constructor(private readonly api: ApiClient) {}
+
+  discover(request: DiscoveryRequest): Promise<DiscoveryResult> {
+    return this.api.post<DiscoverPapersResponse>(
+      API_ROUTES.discoverPapers,
+      request satisfies DiscoverPapersRequest,
+      CONTENT_RETRY_POLICY,
+    );
+  }
+
+  async readingList(): Promise<ReadingListItem[]> {
+    return (await this.api.get<ReadingListResponse>(API_ROUTES.readingList, LIST_RETRY_POLICY)).items;
+  }
+
+  async add(papers: ReadonlyArray<{ arxivId: string; title: string }>): Promise<ReadingListItem[]> {
+    const body: ReadingListAddRequest = { papers: [...papers] };
+    return (await this.api.post<ReadingListResponse>(API_ROUTES.readingListAdd, body, LIST_RETRY_POLICY)).items;
+  }
+
+  async remove(arxivId: string): Promise<ReadingListItem[]> {
+    return (
+      await this.api.post<ReadingListResponse>(
+        API_ROUTES.readingListRemove,
+        { arxivId } satisfies ReadingListPaperRequest,
+        LIST_RETRY_POLICY,
+      )
+    ).items;
+  }
+
+  brief(arxivId: string): Promise<PaperBrief> {
+    return this.api.post<BriefPaperResponse>(
+      API_ROUTES.readingListBrief,
+      { arxivId } satisfies ReadingListPaperRequest,
+      LIST_RETRY_POLICY,
+    );
+  }
+}

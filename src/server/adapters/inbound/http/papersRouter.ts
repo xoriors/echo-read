@@ -1,0 +1,107 @@
+import { Router } from 'express';
+
+import {
+  API_ROUTES,
+  type BriefPaperResponse,
+  type DiscoverPapersResponse,
+  type ReadingListResponse,
+} from '../../../../shared/contracts/api';
+import { parseArxivId } from '../../../../shared/domain/arxiv';
+import { ContentUnavailableError, ValidationError } from '../../../../shared/domain/errors';
+import type { PaperBriefQueue } from '../../../application/paperBriefQueue';
+import type { ReadingListRepository } from '../../../application/ports/readingListRepository';
+import type { DiscoverPapersUseCase } from '../../../application/usecases/discoverPapers';
+import { route } from './errorMiddleware';
+
+/** More than a day's reading is a backlog; this also bounds one request's cost. */
+export const MAX_PAPERS_PER_ADD = 20;
+
+export interface PapersUseCases {
+  discoverPapers: DiscoverPapersUseCase;
+  readingList: ReadingListRepository;
+  briefQueue: PaperBriefQueue;
+}
+
+/**
+ * Driving adapter for discovery and the reading list.
+ *
+ * Like the study routes, every reading-list route works from the signed owner
+ * cookie, never from an id the client sends.
+ */
+export function papersRouter({ discoverPapers, readingList, briefQueue }: PapersUseCases): Router {
+  const router = Router();
+  const now = (): string => new Date().toISOString();
+
+  router.post(
+    API_ROUTES.discoverPapers,
+    route(async (request, response) => {
+      const body = (request.body ?? {}) as Record<string, unknown>;
+      const result = await discoverPapers.execute({
+        interests: typeof body.interests === 'string' ? body.interests : undefined,
+        categories: Array.isArray(body.categories) ? body.categories.filter((c): c is string => typeof c === 'string') : undefined,
+      });
+      response.json(result satisfies DiscoverPapersResponse);
+    }),
+  );
+
+  router.get(
+    API_ROUTES.readingList,
+    route(async (_request, response) => {
+      response.json({ items: await readingList.list(response.locals.ownerId) } satisfies ReadingListResponse);
+    }),
+  );
+
+  router.post(
+    API_ROUTES.readingListAdd,
+    route(async (request, response) => {
+      const papers = papersOf(request.body);
+      await readingList.add(response.locals.ownerId, papers, now());
+      // Not awaited: the reader gets their list back now, and the briefs are
+      // written after the response.
+      void briefQueue.kick();
+      response.json({ items: await readingList.list(response.locals.ownerId) } satisfies ReadingListResponse);
+    }),
+  );
+
+  router.post(
+    API_ROUTES.readingListRemove,
+    route(async (request, response) => {
+      await readingList.remove(response.locals.ownerId, arxivIdOf(request.body));
+      response.json({ items: await readingList.list(response.locals.ownerId) } satisfies ReadingListResponse);
+    }),
+  );
+
+  router.post(
+    API_ROUTES.readingListBrief,
+    route(async (request, response) => {
+      const ownerId = response.locals.ownerId;
+      const arxivId = arxivIdOf(request.body);
+      const brief = await readingList.brief(ownerId, arxivId);
+      if (!brief) throw new ContentUnavailableError('That brief is not ready yet.');
+      await readingList.markSeen(ownerId, arxivId, now());
+      response.json(brief satisfies BriefPaperResponse);
+    }),
+  );
+
+  return router;
+}
+
+function arxivIdOf(body: unknown): string {
+  const id = parseArxivId(String((body as Record<string, unknown> | null)?.arxivId ?? ''));
+  if (!id) throw new ValidationError('An arXiv id is required.');
+  return id.id;
+}
+
+function papersOf(body: unknown): Array<{ arxivId: string; title: string }> {
+  const raw = (body as Record<string, unknown> | null)?.papers;
+  if (!Array.isArray(raw) || raw.length === 0) throw new ValidationError('Choose at least one paper.');
+  if (raw.length > MAX_PAPERS_PER_ADD) throw new ValidationError(`Add at most ${MAX_PAPERS_PER_ADD} papers at a time.`);
+
+  return raw.map((entry) => {
+    const record = entry as Record<string, unknown> | null;
+    const id = parseArxivId(String(record?.arxivId ?? ''));
+    if (!id) throw new ValidationError('Every paper needs an arXiv id.');
+    const title = typeof record?.title === 'string' && record.title.trim() ? record.title.trim().slice(0, 500) : `arXiv:${id.id}`;
+    return { arxivId: id.id, title };
+  });
+}

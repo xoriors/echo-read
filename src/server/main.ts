@@ -5,7 +5,7 @@ import { loadServerConfig } from './config/environment';
 /** Process entry point: read the environment, wire the hexagon, listen. */
 async function main(): Promise<void> {
   const config = loadServerConfig();
-  const { logger, useCases, studyRepository, pushSender } = createServerContainer(config);
+  const { logger, useCases, studyRepository, pushSender, readingList, briefQueue } = createServerContainer(config);
 
   const app = await createHttpServer({
     useCases,
@@ -18,7 +18,12 @@ async function main(): Promise<void> {
       pushSender,
       reminderSecret: config.reminderSecret,
     },
+    papers: { discoverPapers: useCases.discoverPapers, readingList, briefQueue },
   });
+
+  // Briefs a stopped machine left half written are picked up again. Storage
+  // may be unavailable; that costs the reading list, not the server.
+  briefQueue.start().catch((error: unknown) => logger.warn('Paper brief queue not started', { reason: String(error) }));
 
   logger.info('Review reminders', {
     configured: pushSender.applicationServerKey !== null,

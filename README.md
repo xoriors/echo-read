@@ -20,6 +20,13 @@ practical takeaways, limitations and open questions. Claims link back to the
 section of the paper that supports them, every layer can be listened to on its
 own, and the brief downloads as Markdown.
 
+**Discover** finds new papers on demand: it reads Hugging Face's daily papers
+and the newest arXiv submissions in the categories you pick, merges the
+duplicates, and ranks them against a line describing your interests. Tick the
+ones you want and they go on your **reading list**, where their briefs are
+written on the server in the background — close the tab, and a notification
+says when they are ready.
+
 ## Running it
 
 ```bash
