@@ -143,3 +143,17 @@ export function LabelledSelect<T extends string | number>({
     </div>
   );
 }
+
+/** A link out of the app, opened in a new tab. */
+export function ExternalLink({ href, className = '', children }: { href: string; className?: string; children: ReactNode }): React.JSX.Element {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={`text-blue-400 hover:text-blue-300 hover:underline transition ${className}`}
+    >
+      {children}
+    </a>
+  );
+}

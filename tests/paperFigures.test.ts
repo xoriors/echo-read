@@ -7,9 +7,8 @@
  * an SVG `<object>`, and older renderings whose images sit beside the page.
  */
 import type { PaperSource } from '../src/server/application/ports/paperSource';
-import { PaperFiguresUseCase } from '../src/server/application/usecases/paperFigures';
-import { figuresFrom } from '../src/server/application/usecases/briefPaper';
-import { parseArxivHtml, prettyTex } from '../src/server/domain/arxivHtml';
+import { PaperFiguresUseCase, toPaperFigure } from '../src/server/application/usecases/paperFigures';
+import { parseArxivFigures, prettyTex } from '../src/server/domain/arxivHtml';
 import { arxivLinks } from '../src/shared/domain/arxiv';
 import { briefToMarkdown, type PaperBrief } from '../src/shared/domain/paperBrief';
 
@@ -42,19 +41,21 @@ const HTML = `<html><body><article class="ltx_document">
 <figure id="S3.T1" class="ltx_table"><figcaption class="ltx_caption"><span class="ltx_tag ltx_tag_table"><span>Table 1</span>: </span>Scores <math alttext="\\pm"></math> std.</figcaption>
 <table class="ltx_tabular"><tbody><tr><th>Model</th><th>Score</th></tr><tr><td>RLM</td><td>91.2 <math alttext="\\pm"></math> 0.3</td></tr><tr><td></td><td></td></tr></tbody></table></figure>
 <figure id="S3.F3" class="ltx_figure"><img src="https://evil.example/track.png"><img src="javascript:alert(1)"><img src="x3.png"><figcaption class="ltx_caption">Figure 3: Plain-text label.</figcaption></figure>
+<figure id="S3.T2" class="ltx_table"><figcaption class="ltx_caption">Tab. 2: Labelled oddly, still a table.</figcaption><table><tr><td>a</td></tr></table></figure>
 </section>
 <section id="bib" class="ltx_bibliography"><figure id="bib.F9" class="ltx_figure"><figcaption>Not a figure of the paper</figcaption></figure></section>
 </article>
 <figure id="footer.F1"><figcaption>Figure 99: page chrome</figcaption></figure>
 </body></html>`;
 
-const parsed = parseArxivHtml(HTML);
-const byId = new Map(parsed.figures.map((figure) => [figure.id, figure]));
+const parsed = parseArxivFigures(HTML);
+const byId = new Map(parsed.map((figure) => [figure.id, figure]));
 
 check(
-  parsed.figures.map((figure) => figure.id).join(' ') === 'S1.F1 algorithm1 algorithm2 S2.F2 S3.T1 S3.F3 bib.F9',
-  `figures in reading order, wrappers looked through, panels kept inside their figure (${parsed.figures.map((figure) => figure.id).join(' ')})`,
+  parsed.map((figure) => figure.id).join(' ') === 'S1.F1 algorithm1 algorithm2 S2.F2 S3.T1 S3.F3 S3.T2 bib.F9',
+  `figures in reading order, wrappers looked through, panels kept inside their figure (${parsed.map((figure) => figure.id).join(' ')})`,
 );
+check(byId.get('S3.T2')!.kind === 'table' && byId.get('S3.T2')!.rows.length === 1, 'the kind comes from the markup, not the label wording');
 check(!byId.has('footer.F1'), 'nothing after the article is collected');
 
 const scaling = byId.get('S1.F1')!;
@@ -83,16 +84,20 @@ check(byId.get('bib.F9')!.sectionId === null, 'a figure in the bibliography has 
 
 // --- Links -------------------------------------------------------------------
 const paper = { id: '2512.24601', version: 3 };
-const figures = figuresFrom(paper, parsed);
+const figures = parsed.map((figure) => toPaperFigure(paper, 'https://arxiv.org/html/2512.24601v3', figure));
 const resolved = figures.find((figure) => figure.id === 'S3.F3')!;
 check(
-  resolved.images.length === 1 && resolved.images[0] === 'https://arxiv.org/html/2512.24601v3/x3.png',
-  `only arxiv.org images are kept, and a bare file name sits beside the page (${resolved.images.join(', ')})`,
+  resolved.images.length === 1 && resolved.images[0] === 'https://arxiv.org/html/x3.png',
+  `only arxiv.org images are kept, resolved against the page (${resolved.images.join(', ')})`,
 );
-check(figures[0].images[0] === 'https://arxiv.org/html/2512.24601v3/scaling_plot.svg', 'a path is relative to /html/');
+check(figures[0].images[0] === 'https://arxiv.org/html/2512.24601v3/scaling_plot.svg', 'a path resolves as the browser would');
+check(
+  toPaperFigure(paper, 'https://arxiv.org/html/2310.06825v1/', { ...parsed[0], sources: ['x1.png'] }).images[0] === 'https://arxiv.org/html/2310.06825v1/x1.png',
+  'a page served as a folder resolves a bare file name inside it',
+);
 check(figures[0].url === 'https://arxiv.org/html/2512.24601v3#S1.F1', 'each figure links to itself in the paper');
 check(figures.find((figure) => figure.id === 'S2.F2')!.sectionId === 'S2.SS1', 'a subsection in the outline is linked');
-check(arxivLinks.asset(paper, 'http://arxiv.org/x.png') === null, 'plain http is refused');
+check(arxivLinks.asset('https://arxiv.org/html/2512.24601v3', 'http://arxiv.org/x.png') === null, 'plain http is refused');
 
 check(prettyTex('\\text{sub\\_RLM}_{\\mathcal{M}}') === 'sub_RLM_M', 'TeX reads as text');
 
@@ -108,25 +113,24 @@ const markdown = briefToMarkdown({
   limitations: [],
   openQuestions: [],
   keyTerms: [],
-  figures,
   readFrom: 'html',
   droppedCitations: 0,
   generatedAt: '',
-} satisfies PaperBrief);
+} satisfies PaperBrief, figures);
 check(
   markdown.includes('## Figures and tables') && markdown.includes('![Figure 2 (2)](https://arxiv.org/html/2512.24601v3/figures/b.png)'),
   'the Markdown download lists figures with their images',
 );
 
-// --- For briefs written before figures --------------------------------------
+// --- Served on their own, from the cached page ------------------------------
 {
   const source: PaperSource = {
     record: async () => null,
-    html: async () => ({ html: HTML, version: 3 }),
+    html: async () => ({ html: HTML, version: 3, url: 'https://arxiv.org/html/2512.24601v3' }),
     pdf: async () => null,
   };
   const listed = await new PaperFiguresUseCase(source).execute({ paper: '2512.24601' });
-  check(listed.length === 7 && listed[0].url.includes('2512.24601v3#'), 'figures can be fetched on their own, pinned to the version served');
+  check(listed.length === 8 && listed[0].url.includes('2512.24601v3#'), 'figures are read from the page, pinned to the version served');
   const none = await new PaperFiguresUseCase({ ...source, html: async () => null }).execute({ paper: '2512.24601' });
   check(none.length === 0, 'a paper without HTML has none, which is not an error');
 }

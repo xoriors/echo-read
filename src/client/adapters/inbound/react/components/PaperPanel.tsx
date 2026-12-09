@@ -10,11 +10,12 @@ import {
   type PaperBrief,
 } from '../../../../../shared/domain/paperBrief';
 import type { PaperChatTurn } from '../../../../../shared/domain/paperChat';
-import { ToolbarButton } from './controls';
+import { ExternalLink, ToolbarButton } from './controls';
 import { HighlightedText } from './HighlightedText';
 import { CitationLink, Citations } from './papers/citations';
 import { PaperChat } from './papers/PaperChat';
 import { PaperFigures } from './papers/PaperFigures';
+import { chatKey } from '../../../../domain/paperChats';
 import { BookmarkIcon, DownloadIcon, LinkIcon, LoaderIcon, PlayIcon } from './icons';
 
 /**
@@ -134,7 +135,7 @@ export function PaperPanel({
         </p>
       </Layer>
 
-      <PaperFigures brief={brief} />
+      <PaperFigures key={chatKey(brief)} brief={brief} />
 
       {TAKEAWAY_GROUPS.some((group) => brief[group].length > 0) && (
         <Layer title="Takeaways" layer="takeaways" loadedLayer={loadedLayer} preparing={preparing} onListen={onListen}>
@@ -328,18 +329,6 @@ function ListenButton({
   );
 }
 
-function ExternalLink({ href, className = '', children }: { href: string; className?: string; children: ReactNode }): React.JSX.Element {
-  return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      className={`text-blue-400 hover:text-blue-300 hover:underline transition ${className}`}
-    >
-      {children}
-    </a>
-  );
-}
 
 function formatDate(iso: string): string {
   const date = new Date(iso);
