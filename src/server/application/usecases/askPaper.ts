@@ -1,42 +1,32 @@
-import { parseArxivId, type ArxivId } from '../../../shared/domain/arxiv';
+import type { AskPaperRequest } from '../../../shared/contracts/api';
+import { parseArxivId, versionedId, type ArxivId } from '../../../shared/domain/arxiv';
 import { ContentUnavailableError, UpstreamError, ValidationError } from '../../../shared/domain/errors';
 import {
   MAX_CHAT_HISTORY_TURNS,
   MAX_QUESTION_CHARACTERS,
   keepKnownCitations,
-  type PaperChatAction,
+  questionFor,
   type PaperChatTurn,
 } from '../../../shared/domain/paperChat';
 import { parseArxivHtml } from '../../domain/arxivHtml';
-import {
-  PAPER_CHAT_RESPONSE_SCHEMA,
-  diagramFrom,
-  paperChatPrompt,
-  questionFor,
-  type RawPaperChatAnswer,
-} from '../../domain/paperChat';
+import { PAPER_CHAT_RESPONSE_SCHEMA, diagramFrom, paperChatPrompt, type RawPaperChatAnswer } from '../../domain/paperChat';
 import type { ContentAnalyzer } from '../ports/contentAnalyzer';
 import type { Logger } from '../ports/logger';
 import type { PaperSource } from '../ports/paperSource';
-import { sectionedText } from './briefPaper';
+import { metadataOf, sectionedText } from './briefPaper';
 
-export interface AskPaperCommand {
-  /** The paper as the brief read it, e.g. `2512.24601v3`. */
-  paper: string;
-  question: string;
-  action?: PaperChatAction;
-  history: Array<{ role: 'user' | 'assistant'; text: string }>;
-  /** "Think harder": the deep model chain at high effort. */
-  deep?: boolean;
-}
+export type AskPaperCommand = AskPaperRequest;
 
-/** The paper as a question is asked of it: its text with section markers, or its PDF. */
+/**
+ * The paper as a question is asked of it: its text with section markers, or,
+ * when arXiv has no HTML rendering, the version whose PDF is attached.
+ */
 interface LoadedPaper {
   title: string;
   authors: string[];
   abstract: string;
   sectionedText?: string;
-  pdf?: string;
+  pdfOf?: ArxivId;
   /** Section ids an answer may cite. */
   sectionIds: Set<string>;
   loadedAt: number;
@@ -45,7 +35,10 @@ interface LoadedPaper {
 /** Longest any one earlier turn may be when sent back as context. */
 const MAX_HISTORY_TURN_CHARACTERS = 4_000;
 
-/** Papers kept in memory between questions: a conversation asks many in a row. */
+/**
+ * Parsed papers kept between questions: a conversation asks many in a row.
+ * Only text is kept here; the paper source keeps the last few PDFs.
+ */
 const CACHE_SIZE = 8;
 const CACHE_TTL_MS = 60 * 60 * 1_000;
 
@@ -79,6 +72,9 @@ export class AskPaperUseCase {
     }
 
     const loaded = await this.load(paper);
+    const pdf = loaded.pdfOf ? await this.papers.pdf(loaded.pdfOf) : null;
+    if (loaded.pdfOf && !pdf) throw new ContentUnavailableError(`arXiv has no readable copy of ${versionedId(loaded.pdfOf)}.`);
+    // The deep analyzer is configured at high effort; nothing to override here.
     const result = await (deep ? this.deepAnalyzer : this.analyzer).analyze({
       prompt: paperChatPrompt({
         title: loaded.title,
@@ -90,8 +86,7 @@ export class AskPaperUseCase {
         action,
       }),
       responseSchema: PAPER_CHAT_RESPONSE_SCHEMA,
-      attachments: loaded.pdf ? [{ mimeType: 'application/pdf', data: loaded.pdf }] : undefined,
-      ...(deep ? { thinking: 'high' as const } : {}),
+      attachments: pdf ? [{ mimeType: 'application/pdf', data: pdf }] : undefined,
     });
 
     if (result.incomplete) throw new UpstreamError('The AI stopped before finishing its answer. Please try again.', 502);
@@ -122,7 +117,7 @@ export class AskPaperUseCase {
   }
 
   private async load(paper: ArxivId): Promise<LoadedPaper> {
-    const key = paper.version ? `${paper.id}v${paper.version}` : paper.id;
+    const key = versionedId(paper);
     const cached = this.cache.get(key);
     if (cached && this.now().getTime() - cached.loadedAt < CACHE_TTL_MS) {
       // Re-inserted so the map's order stays least-recently-used first.
@@ -138,37 +133,26 @@ export class AskPaperUseCase {
     return loaded;
   }
 
-  private async fetch(paper: ArxivId): Promise<LoadedPaper> {
+  private async fetch(requested: ArxivId): Promise<LoadedPaper> {
     const [record, html] = await Promise.all([
-      this.papers.record(paper).catch(() => null),
-      this.papers.html(paper).catch(() => null),
+      this.papers.record(requested).catch(() => null),
+      this.papers.html(requested).catch(() => null),
     ]);
-    // The record describes the latest version; it only stands in for a pinned one that is the latest.
-    const current = record && (paper.version === null || paper.version === record.latestVersion) ? record : null;
     const parsed = html ? parseArxivHtml(html.html) : null;
-    const loadedAt = this.now().getTime();
+    // Resolved as the brief resolves it, so both read the same version.
+    const paper: ArxivId = { id: requested.id, version: requested.version ?? html?.version ?? record?.latestVersion ?? null };
+    const readable = parsed && parsed.sections.length > 0 ? parsed : null;
+    const { title, authors, abstract } = metadataOf(paper, record, parsed, readable !== null);
+    const loaded = { title, authors, abstract, loadedAt: this.now().getTime() };
 
-    if (parsed && parsed.sections.length > 0) {
+    if (readable) {
       return {
-        title: current?.title || parsed.title || `arXiv:${paper.id}`,
-        authors: current?.authors.length ? current.authors : parsed.authors,
-        abstract: current?.abstract || parsed.abstract,
-        sectionedText: sectionedText(parsed.sections),
-        sectionIds: new Set(parsed.sections.map((section) => section.id)),
-        loadedAt,
+        ...loaded,
+        sectionedText: sectionedText(readable.sections),
+        sectionIds: new Set(readable.sections.map((section) => section.id)),
       };
     }
-
-    const pdf = await this.papers.pdf(paper);
-    if (!pdf) throw new ContentUnavailableError(`arXiv has no readable copy of ${paper.id}.`);
-    return {
-      title: current?.title || parsed?.title || `arXiv:${paper.id}`,
-      authors: current?.authors ?? parsed?.authors ?? [],
-      abstract: current?.abstract || parsed?.abstract || '',
-      pdf,
-      sectionIds: new Set(),
-      loadedAt,
-    };
+    return { ...loaded, pdfOf: paper, sectionIds: new Set() };
   }
 }
 

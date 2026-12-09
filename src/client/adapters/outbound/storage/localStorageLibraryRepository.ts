@@ -1,5 +1,6 @@
 import type { LibraryRepository } from '../../../application/ports/libraryRepository';
 import { EMPTY_LIBRARY, type LibraryEntry, type LibraryState } from '../../../domain/library';
+import { safeStorage } from './safeStorage';
 
 export const LIBRARY_STORAGE_KEY = 'echoread.library.v1';
 
@@ -54,17 +55,6 @@ export class LocalStorageLibraryRepository implements LibraryRepository {
  * `localStorage` throws on access in some privacy modes rather than being
  * absent, so it is probed once here instead of at every call site.
  */
-function safeStorage(): Storage | null {
-  try {
-    const probe = '__echoread_probe__';
-    window.localStorage.setItem(probe, '1');
-    window.localStorage.removeItem(probe);
-    return window.localStorage;
-  } catch {
-    return null;
-  }
-}
-
 /** Anything that is not a well-formed entry is dropped, not repaired. */
 function entriesOf(parsed: unknown, field: 'history' | 'readLater'): LibraryEntry[] {
   const list: unknown = (parsed as Record<string, unknown> | null)?.[field];

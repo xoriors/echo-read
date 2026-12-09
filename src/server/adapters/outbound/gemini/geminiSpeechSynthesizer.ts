@@ -7,26 +7,19 @@ import { DEFAULT_TTS_MODEL_CHAIN } from './geminiModels';
 import { callWithModelFallback } from './modelFallback';
 import { TARGET_SAMPLE_RATE, UnsupportedSpeechAudioError, normalizeSpeechAudio } from './speechAudio';
 
-export const DEFAULT_TTS_MODEL = DEFAULT_TTS_MODEL_CHAIN[0];
-
 /**
- * Speech alternatives, tried in order. Generations differ in what they send
- * back (headerless PCM or a WAV file), so every answer is normalised to the
- * same 24 kHz PCM: falling back changes which voice model renders the audio
- * but not how the client has to decode it.
+ * Speaks through a chain of voice models, tried in order. Generations differ
+ * in what they send back (headerless PCM or a WAV file), so every answer is
+ * normalised to the same 24 kHz PCM: falling back changes which voice model
+ * renders the audio but not how the client has to decode it.
  */
-export const DEFAULT_TTS_MODELS: readonly string[] = DEFAULT_TTS_MODEL_CHAIN;
-
-/** Sample rate of the PCM stream the browser decodes. */
-export const GEMINI_TTS_SAMPLE_RATE = TARGET_SAMPLE_RATE;
-
 export class GeminiSpeechSynthesizer implements SpeechSynthesizer {
-  readonly sampleRate = GEMINI_TTS_SAMPLE_RATE;
+  readonly sampleRate = TARGET_SAMPLE_RATE;
 
   constructor(
     private readonly clients: GeminiClientProvider,
     private readonly logger: Logger,
-    private readonly models: readonly string[] = DEFAULT_TTS_MODELS,
+    private readonly models: readonly string[] = DEFAULT_TTS_MODEL_CHAIN,
   ) {}
 
   async synthesize(text: string, voiceName: string, preferredModel?: string): Promise<SynthesizedSpeech> {

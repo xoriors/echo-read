@@ -53,6 +53,14 @@ export const MAX_CHAT_HISTORY_TURNS = 12;
 /** Inline citation marker: `[S3]`, `[S3.SS2]`, `[A1]`, `[S3.SS2.SSS1]`; several may share brackets, comma-separated. */
 export const CITATION_PATTERN = /\[((?:[SA]\d+(?:\.S{1,3}\d+)*)(?:\s*,\s*[SA]\d+(?:\.S{1,3}\d+)*)*)\]/g;
 
+/** A citation with the space before it, so a removed one takes its space along. */
+const CITATION_WITH_SPACE = new RegExp(String.raw`\s?` + CITATION_PATTERN.source, 'g');
+
+/** The question as asked, or the one-tap action's own wording. */
+export function questionFor(question: string, action: PaperChatAction | undefined): string {
+  return question.trim() || (action ? PAPER_CHAT_ACTION_INFO[action].question : '');
+}
+
 /** Splits an answer into text and citation pieces, so each piece can be rendered or spoken. */
 export function splitCitations(text: string): Array<{ text: string } | { sectionIds: string[] }> {
   const pieces: Array<{ text: string } | { sectionIds: string[] }> = [];
@@ -69,7 +77,7 @@ export function splitCitations(text: string): Array<{ text: string } | { section
 /** Keeps only citations to sections that exist; an emptied marker disappears with its leading space. */
 export function keepKnownCitations(text: string, known: ReadonlySet<string>): { text: string; dropped: number } {
   let dropped = 0;
-  const cleaned = text.replace(/\s?\[((?:[SA]\d+(?:\.S{1,3}\d+)*)(?:\s*,\s*[SA]\d+(?:\.S{1,3}\d+)*)*)\]/g, (marker, ids: string) => {
+  const cleaned = text.replace(CITATION_WITH_SPACE, (marker, ids: string) => {
     const all = ids.split(',').map((id) => id.trim());
     const kept = all.filter((id) => known.has(id));
     dropped += all.length - kept.length;

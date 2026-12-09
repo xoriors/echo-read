@@ -10,7 +10,7 @@ import {
   type ReadingListResponse,
 } from '../../../../shared/contracts/api';
 import type { PaperBrief } from '../../../../shared/domain/paperBrief';
-import type { PaperChatAction, PaperChatTurn } from '../../../../shared/domain/paperChat';
+import type { PaperChatTurn } from '../../../../shared/domain/paperChat';
 import type { DiscoveryRequest, DiscoveryResult, ReadingListItem } from '../../../../shared/domain/paperDiscovery';
 import type { PaperGateway } from '../../../application/ports/paperGateway';
 import { ApiClient, CONTENT_RETRY_POLICY, type RetryPolicy } from './apiClient';
@@ -61,14 +61,7 @@ export class HttpPaperGateway implements PaperGateway {
     );
   }
 
-  async ask(request: {
-    paper: string;
-    question: string;
-    action?: PaperChatAction;
-    history: ReadonlyArray<Pick<PaperChatTurn, 'role' | 'text'>>;
-    deep?: boolean;
-  }): Promise<PaperChatTurn> {
-    const body: AskPaperRequest = { ...request, history: [...request.history] };
-    return (await this.api.post<AskPaperResponse>(API_ROUTES.askPaper, body, CONTENT_RETRY_POLICY)).answer;
+  async ask(request: AskPaperRequest): Promise<PaperChatTurn> {
+    return (await this.api.post<AskPaperResponse>(API_ROUTES.askPaper, request, CONTENT_RETRY_POLICY)).answer;
   }
 }

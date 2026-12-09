@@ -7,13 +7,12 @@ import {
   sectionById,
   sectionLabel,
   type BriefLayer,
-  type BriefPoint,
   type PaperBrief,
-  type PaperSection,
 } from '../../../../../shared/domain/paperBrief';
 import type { PaperChatTurn } from '../../../../../shared/domain/paperChat';
 import { ToolbarButton } from './controls';
 import { HighlightedText } from './HighlightedText';
+import { CitationLink, Citations } from './papers/citations';
 import { PaperChat } from './papers/PaperChat';
 import { BookmarkIcon, DownloadIcon, LinkIcon, LoaderIcon, PlayIcon } from './icons';
 
@@ -143,7 +142,7 @@ export function PaperPanel({
                 <ul className="list-disc pl-6 space-y-2 text-secondary" style={bodyStyle}>
                   {brief[group].map((point, index) => (
                     <li key={index}>
-                      {point.text} <Citations brief={brief} point={point} />
+                      {point.text} <Citations brief={brief} sectionIds={point.sectionIds} />
                     </li>
                   ))}
                 </ul>
@@ -323,42 +322,6 @@ function ListenButton({
       </span>
       <span>{busy ? 'Generating audio…' : children}</span>
     </button>
-  );
-}
-
-function Citations({ brief, point }: { brief: PaperBrief; point: BriefPoint }): React.JSX.Element | null {
-  const sections = point.sectionIds
-    .map((id) => sectionById(brief, id))
-    .filter((section): section is NonNullable<typeof section> => !!section);
-  if (sections.length === 0) return null;
-
-  return (
-    <span className="whitespace-nowrap">
-      {sections.map((section) => (
-        <CitationLink key={section.id} href={section.url} title={sectionLabel(section)}>
-          {citationText(section)}
-        </CitationLink>
-      ))}
-    </span>
-  );
-}
-
-/** `§3.2`, `Appendix B`, or the title when the heading has no number. */
-export function citationText(section: PaperSection): string {
-  return section.number ? (/^appendix/i.test(section.number) ? section.number : `§${section.number}`) : section.title;
-}
-
-export function CitationLink({ href, title, children }: { href: string; title?: string; children: ReactNode }): React.JSX.Element {
-  return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      title={title}
-      className="inline-block ml-1 px-1.5 py-0.5 text-xs font-semibold rounded bg-blue-500/15 text-blue-400 hover:bg-blue-500/25 hover:text-blue-300 align-middle"
-    >
-      {children}
-    </a>
   );
 }
 

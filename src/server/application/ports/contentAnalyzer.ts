@@ -29,8 +29,7 @@ export interface AnalysisRequest {
 }
 
 /** Reasoning effort, cheapest first. */
-export const THINKING_EFFORTS = ['minimal', 'low', 'medium', 'high'] as const;
-export type ThinkingEffort = (typeof THINKING_EFFORTS)[number];
+export type ThinkingEffort = 'minimal' | 'low' | 'medium' | 'high';
 
 export interface AnalysisResult {
   text: string;

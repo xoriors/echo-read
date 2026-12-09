@@ -79,6 +79,11 @@ const DEFAULT_PREFERENCES: ReadingPreferences = {
  * resulting state. Every decision it makes is about presentation — retrieving,
  * chunking, synthesising and remembering all happen behind ports.
  */
+/** What of an open paper the player holds, and the exact script it was given. */
+type HeldPaper =
+  | { kind: 'layer'; layer: BriefLayer; script: string }
+  | { kind: 'answer'; turn: PaperChatTurn; script: string };
+
 export default function App(): React.JSX.Element {
   const { loadContent, player, library: libraryService, study, cardSpeaker, voices } = useContainer();
 
@@ -97,12 +102,14 @@ export default function App(): React.JSX.Element {
   const [dueCards, setDueCards] = useState<ScheduledCardResponse[]>([]);
   const [dueQuestions, setDueQuestions] = useState<ScheduledQuizResponse[]>([]);
   const [preferences, setPreferences] = useState<ReadingPreferences>(DEFAULT_PREFERENCES);
-  /** Which layer of an open paper the player holds. */
-  const [loadedLayer, setLoadedLayer] = useState<BriefLayer | null>(null);
+  /** What of an open paper the player holds: a brief layer or a chat answer, with the script it was given. */
+  const [heldPaper, setHeldPaper] = useState<HeldPaper | null>(null);
   /** Set once the reader starts listening to a paper, cleared by Stop or a new document. */
   const [readingAlong, setReadingAlong] = useState(false);
-  /** A chat answer the player holds instead of a brief layer. */
-  const [listenedAnswer, setListenedAnswer] = useState<PaperChatTurn | null>(null);
+  const holdPaper = useCallback((held: HeldPaper | null, listening: boolean) => {
+    setHeldPaper(held);
+    setReadingAlong(listening);
+  }, []);
 
   const textRef = useRef<HTMLParagraphElement>(null);
 
@@ -166,9 +173,7 @@ export default function App(): React.JSX.Element {
 
     setError(null);
     setOpenDocument(null);
-    setLoadedLayer(null);
-    setListenedAnswer(null);
-    setReadingAlong(false);
+    holdPaper(null, false);
     player.reset();
     setIsFetching(true);
 
@@ -209,9 +214,7 @@ export default function App(): React.JSX.Element {
       // to go, but nothing speaks until the reader asks.
       if (paper) {
         setStatus('');
-        setLoadedLayer('briefing');
-        setListenedAnswer(null);
-        setReadingAlong(false);
+        holdPaper({ kind: 'layer', layer: 'briefing', script: loaded.text }, false);
         await player.load(loaded.text, { autoplay: false });
         return;
       }
@@ -235,7 +238,7 @@ export default function App(): React.JSX.Element {
     } catch (caught) {
       fail(messageOf(caught));
     }
-  }, [controller.form, controller.pdfFile, fail, libraryService, loadContent, player, setStatus]);
+  }, [controller.form, controller.pdfFile, fail, holdPaper, libraryService, loadContent, player, setStatus]);
 
   /** Shows a brief that was written in the background, from the reading list. */
   const handleOpenPaper = useCallback(
@@ -267,13 +270,11 @@ export default function App(): React.JSX.Element {
         shareLink: brief.paper.absUrl,
         paper: brief,
       });
-      setLoadedLayer('briefing');
-      setListenedAnswer(null);
-      setReadingAlong(false);
+      holdPaper({ kind: 'layer', layer: 'briefing', script: text }, false);
       await player.load(text, { autoplay: false });
       document.querySelector('article[aria-label="Paper brief"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     },
-    [libraryService, player],
+    [holdPaper, libraryService, player],
   );
 
   // A "briefs ready" notification opens `/?papers=reading-list`.
@@ -309,9 +310,7 @@ export default function App(): React.JSX.Element {
         // Nothing plays, so whatever the previous document's player last
         // announced must not stay on screen.
         setStatus('');
-        setLoadedLayer('briefing');
-        setListenedAnswer(null);
-        setReadingAlong(false);
+        holdPaper({ kind: 'layer', layer: 'briefing', script: entry.text }, false);
         await player.load(entry.text, { autoplay: false });
         return;
       }
@@ -319,7 +318,7 @@ export default function App(): React.JSX.Element {
       setStatus('Generating audio...');
       await player.load(entry.text);
     },
-    [player, setStatus],
+    [holdPaper, player, setStatus],
   );
 
   const handleSaveForLater = useCallback(() => {
@@ -340,26 +339,24 @@ export default function App(): React.JSX.Element {
     async (layer: BriefLayer) => {
       if (!openDocument?.paper) return;
       setError(null);
-      setLoadedLayer(layer);
-      setListenedAnswer(null);
-      setReadingAlong(true);
+      const script = briefingScript(openDocument.paper, layer);
+      holdPaper({ kind: 'layer', layer, script }, true);
       setStatus('Generating audio...');
-      await player.load(briefingScript(openDocument.paper, layer));
+      await player.load(script);
     },
-    [openDocument, player, setStatus],
+    [holdPaper, openDocument, player, setStatus],
   );
 
   const handleListenAnswer = useCallback(
     async (turn: PaperChatTurn) => {
       if (!openDocument?.paper) return;
       setError(null);
-      setLoadedLayer(null);
-      setListenedAnswer(turn);
-      setReadingAlong(true);
+      const script = chatAnswerScript(turn);
+      holdPaper({ kind: 'answer', turn, script }, true);
       setStatus('Generating audio...');
-      await player.load(chatAnswerScript(turn));
+      await player.load(script);
     },
-    [openDocument, player, setStatus],
+    [holdPaper, openDocument, player, setStatus],
   );
 
   const handleCopyLink = useCallback(async () => {
@@ -485,16 +482,16 @@ export default function App(): React.JSX.Element {
         {openDocument?.paper && !openDocument.learning && (
           <PaperPanel
             brief={openDocument.paper}
-            loadedLayer={narration.isLoaded ? loadedLayer : null}
+            loadedLayer={narration.isLoaded && heldPaper?.kind === 'layer' ? heldPaper.layer : null}
             preparing={narration.state === PlaybackState.Buffering}
-            listeningTo={narration.isLoaded && listenedAnswer ? listenedAnswer.at : null}
-            onListenAnswer={(turn) => void handleListenAnswer(turn)}
+            listeningTo={narration.isLoaded && heldPaper?.kind === 'answer' ? heldPaper.turn.at : null}
+            onListenAnswer={handleListenAnswer}
             readAlong={
-              narration.isLoaded && readingAlong && (loadedLayer || listenedAnswer)
+              narration.isLoaded && readingAlong && heldPaper
                 ? {
-                    label: listenedAnswer ? 'Answer' : BRIEF_LAYER_LABEL[loadedLayer!],
-                    placement: listenedAnswer ? 'chat' : 'top',
-                    text: listenedAnswer ? chatAnswerScript(listenedAnswer) : briefingScript(openDocument.paper, loadedLayer!),
+                    label: heldPaper.kind === 'answer' ? 'Answer' : BRIEF_LAYER_LABEL[heldPaper.layer],
+                    placement: heldPaper.kind === 'answer' ? 'chat' : 'top',
+                    text: heldPaper.script,
                     progress: narration.documentProgress,
                     highlight: preferences.highlight && narration.durationSeconds > 0,
                     tapToSeek: preferences.tapToSeek,

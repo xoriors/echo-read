@@ -8,6 +8,7 @@
 import type { GeminiClientProvider } from '../src/server/adapters/outbound/gemini/geminiClient';
 import {
   DEFAULT_TEXT_MODELS_BY_TASK,
+  DEFAULT_THINKING_BY_TASK,
   DEFAULT_TTS_MODEL_CHAIN,
   TEXT_TASKS,
   textModelsFor,
@@ -145,6 +146,11 @@ check(resample(Int16Array.from([0, 100]), 12_000, 24_000).join() === '0,50,100,1
   const speech = await new GeminiSpeechSynthesizer(clients, silent, ['gemini-3.8-flash-lite-tts']).synthesize('Hi', 'Kore');
   check(pcmOf(speech.base64Audio).join() === '9,8,7' && speech.model === 'gemini-3.8-flash-lite-tts', 'the synthesizer hands the browser PCM from a WAV model');
 }
+
+// --- Think harder is a job like the others ----------------------------------
+check(DEFAULT_TEXT_MODELS_BY_TASK.deep[0] === 'gemini-4-argon', 'Think harder starts on Argon');
+check(textModelsVariable('deep') === 'GEMINI_DEEP_MODELS', 'and is overridden with GEMINI_DEEP_MODELS, as before');
+check(DEFAULT_THINKING_BY_TASK.deep === 'high', 'at high effort');
 
 console.log(failures.length === 0 ? '\nall passed' : `\n${failures.length} failed`);
 if (failures.length > 0) process.exit(1);

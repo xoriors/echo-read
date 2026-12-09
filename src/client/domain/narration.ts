@@ -3,15 +3,10 @@ import { DEFAULT_CHUNKING, splitIntoChunks, type ChunkingPolicy } from './textCh
 export interface NarrationChunk {
   index: number;
   text: string;
-  /** Character offset of this chunk within the concatenated chunk text. */
-  startOffset: number;
   /**
-   * Character offset of this chunk within the original `Narration.text`.
-   *
-   * Chunks are trimmed, so the whitespace between them is not spoken and
-   * `startOffset` drifts behind the text the reader sees. Anything that maps
-   * between narration and the visible text (highlighting, tap-to-seek) uses
-   * this instead.
+   * Character offset of this chunk within `Narration.text`, the text the
+   * reader sees. Chunks are trimmed, so the whitespace between them is in the
+   * text but never spoken.
    */
   sourceOffset: number;
 }
@@ -41,24 +36,19 @@ export interface NarrationPosition {
 export class Narration {
   readonly text: string;
   readonly chunks: readonly NarrationChunk[];
-  /** Total length of the chunked text, which trimming makes ≤ `text.length`. */
-  readonly spokenLength: number;
 
   private constructor(text: string, chunks: NarrationChunk[]) {
     this.text = text;
     this.chunks = chunks;
-    this.spokenLength = chunks.reduce((total, chunk) => total + chunk.text.length, 0);
   }
 
   static of(text: string, policy: ChunkingPolicy = DEFAULT_CHUNKING): Narration {
-    let offset = 0;
     let cursor = 0;
     const chunks = splitIntoChunks(text, policy).map((chunkText, index) => {
-      // Each chunk is a contiguous, trimmed slice of the text, in order.
-      const found = text.indexOf(chunkText, cursor);
-      const sourceOffset = found >= 0 ? found : cursor;
-      const chunk: NarrationChunk = { index, text: chunkText, startOffset: offset, sourceOffset };
-      offset += chunkText.length;
+      // The chunker cuts the text into contiguous pieces, in order, and only
+      // trims their ends, so each chunk is found verbatim past the last one.
+      const sourceOffset = text.indexOf(chunkText, cursor);
+      const chunk: NarrationChunk = { index, text: chunkText, sourceOffset };
       cursor = sourceOffset + chunkText.length;
       return chunk;
     });

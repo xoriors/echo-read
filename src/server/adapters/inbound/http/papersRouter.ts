@@ -1,6 +1,7 @@
 import { Router } from 'express';
 
 import {
+  type AskPaperRequest,
   API_ROUTES,
   type AskPaperResponse,
   type BriefPaperResponse,
@@ -95,7 +96,7 @@ export function papersRouter({ discoverPapers, readingList, briefQueue, askPaper
         paper: typeof body.paper === 'string' ? body.paper : '',
         question: typeof body.question === 'string' ? body.question : '',
         action: isPaperChatAction(body.action) ? body.action : undefined,
-        history: Array.isArray(body.history) ? (body.history as AskPaperRequestHistory) : [],
+        history: Array.isArray(body.history) ? (body.history as AskPaperRequest['history']) : [],
         deep: body.deep === true,
       });
       response.json({ answer } satisfies AskPaperResponse);
@@ -104,8 +105,6 @@ export function papersRouter({ discoverPapers, readingList, briefQueue, askPaper
 
   return router;
 }
-
-type AskPaperRequestHistory = Array<{ role: 'user' | 'assistant'; text: string }>;
 
 function arxivIdOf(body: unknown): string {
   const id = parseArxivId(String((body as Record<string, unknown> | null)?.arxivId ?? ''));
