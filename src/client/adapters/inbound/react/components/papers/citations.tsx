@@ -1,11 +1,6 @@
 import React, { type ReactNode } from 'react';
 
-import { sectionById, sectionLabel, type PaperBrief, type PaperSection } from '../../../../../../shared/domain/paperBrief';
-
-/** `§3.2`, `Appendix B`, or the title when the heading has no number. */
-export function citationText(section: PaperSection): string {
-  return section.number ? (/^appendix/i.test(section.number) ? section.number : `§${section.number}`) : section.title;
-}
+import { citationText, sectionById, sectionLabel, type PaperBrief } from '../../../../../../shared/domain/paperBrief';
 
 export function CitationLink({ href, title, children }: { href: string; title?: string; children: ReactNode }): React.JSX.Element {
   return (

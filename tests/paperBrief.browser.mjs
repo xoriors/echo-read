@@ -7,6 +7,8 @@
  * is under test is the client — the tab, the panel and the player wiring.
  */
 import { existsSync, mkdirSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
+import JSZip from 'jszip';
 import { chromium } from 'playwright-core';
 
 const BASE = process.env.TEST_BASE_URL ?? 'http://127.0.0.1:5204';
@@ -198,6 +200,26 @@ async function openApp(viewport) {
     await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(DECK) });
   });
 
+  // Google: a client id is set up, sign-in grants a token, Drive takes the upload.
+  const uploads = [];
+  await page.route('**/api/papers/export-config', (r) =>
+    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ googleClientId: 'test-client.apps.googleusercontent.com' }) }),
+  );
+  await page.route('https://accounts.google.com/gsi/client', (r) =>
+    r.fulfill({
+      contentType: 'application/javascript',
+      body: `window.google = { accounts: { oauth2: { initTokenClient: (config) => ({
+        requestAccessToken: () => { window.__googleClient = config.client_id; setTimeout(() => config.callback({ access_token: 'token-1', expires_in: 3600 }), 50); },
+      }) } } };`,
+    }),
+  );
+  await page.route('https://www.googleapis.com/upload/drive/v3/files**', async (r) => {
+    const body = r.request().postDataBuffer() ?? Buffer.alloc(0);
+    uploads.push({ url: r.request().url(), auth: r.request().headers().authorization, body });
+    await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 'deck-1', webViewLink: 'https://docs.google.com/presentation/d/deck-1/edit' }) });
+  });
+  await page.context().route('https://docs.google.com/**', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<title>Slides</title>' }));
+
   const askRequests = [];
   await page.route('**/api/papers/ask', async (r) => {
     const body = JSON.parse(r.request().postData() ?? '{}');
@@ -270,12 +292,12 @@ async function openApp(viewport) {
 
   await page.goto(`${BASE}/tests/pages/mobileLayout.html`);
   await page.waitForSelector('[role="tab"]');
-  return { page, briefRequests, spoken, discoverRequests, list, askRequests, slideRequests };
+  return { page, briefRequests, spoken, discoverRequests, list, askRequests, slideRequests, uploads };
 }
 
 // --- Desktop -----------------------------------------------------------------
 {
-  const { page, briefRequests, spoken, askRequests, slideRequests } = await openApp({ width: 1100, height: 900 });
+  const { page, briefRequests, spoken, askRequests, slideRequests, uploads } = await openApp({ width: 1100, height: 900 });
 
   await page.locator('[role="tab"]', { hasText: 'Paper' }).click();
   const input = page.getByLabel('Paper link or arXiv id');
@@ -484,6 +506,56 @@ async function openApp(viewport) {
     await slides.evaluate((node) => node.scrollIntoView({ block: 'start' }));
     await page.screenshot({ path: `${SCREENSHOTS}/paper-slides-results.png` });
   }
+
+  // Present: a full-screen 16:9 slideshow with a title page, notes and exports.
+  await slides.getByRole('tab', { name: /^Slide 1:/ }).click();
+  await slides.getByRole('button', { name: 'Present' }).click();
+  const show = page.getByRole('dialog', { name: /^Presentation:/ });
+  const stage = show.locator('[aria-roledescription="slide"]');
+  check((await stage.getAttribute('aria-label')) === 'Page 1 of 5' && (await stage.innerText()).includes('Spaced Retrieval for Language Models'), 'Present opens on a title page');
+  const stageBox = await stage.boundingBox();
+  check(Math.abs(stageBox.width / stageBox.height - 16 / 9) < 0.02, 'the pages are 16:9');
+  if (SCREENSHOTS) await page.screenshot({ path: `${SCREENSHOTS}/presentation-title.png` });
+  await page.keyboard.press('ArrowRight');
+  check((await stage.innerText()).includes('Models forget early context'), 'the arrow keys turn the pages');
+  await page.keyboard.press('n');
+  check((await show.getByRole('note', { name: 'Speaker notes' }).innerText()).startsWith('Spaced Retrieval for Language Models starts'), 'N shows the speaker notes: what the voice says');
+  await page.keyboard.press('ArrowRight');
+  await stage.locator('img[alt="Diagram: Spaced retrieval"]').waitFor({ timeout: 30_000 });
+  check(true, 'a method page shows its diagram as a picture');
+  if (SCREENSHOTS) {
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: `${SCREENSHOTS}/presentation-diagram.png` });
+  }
+  await page.keyboard.press('n');
+  await page.keyboard.press(' ');
+  check((await stage.locator('td').filter({ hasText: '84.9 ± 0.3' }).count()) === 1, "Space turns the page too, and the results page has the paper's table");
+  if (SCREENSHOTS) await page.screenshot({ path: `${SCREENSHOTS}/presentation-table.png` });
+
+  const [pptxDownload] = await Promise.all([page.waitForEvent('download'), show.getByRole('button', { name: 'PowerPoint' }).click()]);
+  check(pptxDownload.suggestedFilename() === '2512.00001 Spaced Retrieval for Language Models.pptx', 'PowerPoint downloads a .pptx named after the paper');
+  const pptx = await JSZip.loadAsync(readFileSync(await pptxDownload.path()));
+  const pptxSlides = Object.keys(pptx.files).filter((name) => /^ppt\/slides\/slide\d+\.xml$/.test(name));
+  check(pptxSlides.length === 5, 'with the same five pages');
+  check((await pptx.file('ppt/slides/slide4.xml').async('string')).includes('84.9 ± 0.3'), 'its tables as real tables');
+  check(Object.keys(pptx.files).some((name) => /^ppt\/media\/.+\.png$/.test(name)), 'its diagram as a picture');
+  const notesFile = Object.keys(pptx.files).find((name) => /notesSlide\d+\.xml$/.test(name) && name !== 'ppt/notesSlides/notesSlide1.xml');
+  check(notesFile !== undefined && (await pptx.file('ppt/notesSlides/notesSlide2.xml').async('string')).includes('long-context models lose facts'), 'and the narration as speaker notes');
+
+  const opened = page.context().waitForEvent('page');
+  await show.getByRole('button', { name: 'Google Slides' }).click();
+  await show.getByRole('status').filter({ hasText: 'Saved to your Google Drive' }).waitFor();
+  check(uploads.length === 1 && uploads[0].auth === 'Bearer token-1', 'Google Slides signs in to Drive and uploads the deck');
+  check(uploads[0].body.includes('application/vnd.google-apps.presentation') && uploads[0].body.includes('"name":"2512.00001 Spaced Retrieval for Language Models"'), 'converted to Google Slides, named after the paper');
+  check((await show.getByRole('link', { name: 'Open it' }).getAttribute('href')) === 'https://docs.google.com/presentation/d/deck-1/edit', 'with a link to open it');
+  const slidesTab = await opened;
+  check(slidesTab.url() === 'https://docs.google.com/presentation/d/deck-1/edit', 'and opens it');
+  await slidesTab.close();
+  if (SCREENSHOTS) await page.screenshot({ path: `${SCREENSHOTS}/presentation-exported.png` });
+
+  await page.keyboard.press('Escape');
+  check(await page.getByRole('dialog', { name: /^Presentation:/ }).count() === 0, 'Escape closes the presentation');
+  check((await card.getAttribute('aria-label')).startsWith('Slide 3 of 3'), 'and the deck stays on the card it was showing');
 
   await slides.getByRole('tab', { name: /^Slide 1:/ }).click();
   const heardBefore = spoken.length;

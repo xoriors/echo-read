@@ -1,13 +1,16 @@
 import React, { memo, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 
 import { figureName, sectionById, type PaperBrief } from '../../../../../../shared/domain/paperBrief';
+import { pageOfSlide } from '../../../../../../shared/domain/paperPresentation';
 import { deckScript, slideAt, type PaperDeck, type PaperSlide } from '../../../../../../shared/domain/paperSlides';
+import { useDeckExport } from '../../hooks/useDeckExport';
 import { usePaperDeck } from '../../hooks/usePaperDeck';
 import { ExternalLink } from '../controls';
 import { LoaderIcon, PlayIcon } from '../icons';
 import { Citations } from './citations';
 import { LazyDiagram } from './LazyDiagram';
 import { FigureBody, NavButton } from './PaperFigures';
+import { ExportStatus, ExportTools, PaperPresentation } from './PaperPresentation';
 
 /** A swipe shorter than this is a tap or a wobble, not a turn of the card. */
 const SWIPE_PX = 50;
@@ -18,8 +21,12 @@ interface PaperSlidesProps {
   progress: number | null;
   /** True while the deck's speech is being made, before it plays. */
   preparing: boolean;
+  /** True while the deck's voice is playing (not paused). */
+  playing: boolean;
   /** Plays the deck from one card. */
   onListen: (deck: PaperDeck, fromSlide: number) => void;
+  /** Pauses or resumes the voice. */
+  onTogglePlay: () => void;
 }
 
 /**
@@ -30,9 +37,12 @@ interface PaperSlidesProps {
  * it plays moves the voice to that card. Arrow keys and swipes turn cards.
  */
 // Memoised: the player re-renders the page every frame while it plays.
-export const PaperSlides = memo(function PaperSlides({ brief, progress, preparing, onListen }: PaperSlidesProps): React.JSX.Element {
+export const PaperSlides = memo(function PaperSlides({ brief, progress, preparing, playing, onListen, onTogglePlay }: PaperSlidesProps): React.JSX.Element {
   const { deck, making, error, make } = usePaperDeck(brief);
+  const exporter = useDeckExport(brief, deck);
   const [chosen, setChosen] = useState(0);
+  /** The page the presentation opened on, while it is open. */
+  const [presenting, setPresenting] = useState<number | null>(null);
   const { script, offsets } = useMemo(() => (deck ? deckScript(deck) : { script: '', offsets: [] }), [deck]);
   const listening = progress !== null;
   const heard = listening ? slideAt(offsets, script.length, progress) : null;
@@ -104,6 +114,15 @@ export const PaperSlides = memo(function PaperSlides({ brief, progress, preparin
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
+            // From the start, the title page; from a later card, that card.
+            onClick={() => setPresenting(index === 0 && !listening ? 0 : pageOfSlide(index))}
+            className="flex items-center gap-2 px-3 py-1.5 rounded-md text-sm font-semibold border bg-blue-600 border-blue-500 text-white hover:bg-blue-500"
+            title="Full-screen presentation with speaker notes"
+          >
+            Present
+          </button>
+          <button
+            type="button"
             onClick={() => onListen(deck, index)}
             aria-pressed={listening}
             aria-busy={listening && preparing}
@@ -114,9 +133,11 @@ export const PaperSlides = memo(function PaperSlides({ brief, progress, preparin
             <span className="w-4 h-4 inline-flex [&>svg]:w-4 [&>svg]:h-4">{listening && preparing ? <LoaderIcon /> : <PlayIcon />}</span>
             <span>{listening && preparing ? 'Generating audio…' : index > 0 ? 'Listen from here' : 'Listen to slides'}</span>
           </button>
+          <ExportTools exporter={exporter} />
           <MakeButton making={making} onMake={make} label="Make again" quiet />
         </div>
       </div>
+      <ExportStatus exporter={exporter} />
       {error && (
         <p className="text-red-400" role="alert">
           {error}
@@ -167,6 +188,24 @@ export const PaperSlides = memo(function PaperSlides({ brief, progress, preparin
         <summary className="cursor-pointer text-muted text-sm">What the voice says on this slide</summary>
         <p className="mt-2 leading-relaxed">{slide.narration}</p>
       </details>
+
+      {presenting !== null && (
+        <PaperPresentation
+          brief={brief}
+          deck={deck}
+          startPage={presenting}
+          heard={heard}
+          playing={playing}
+          preparing={listening && preparing}
+          onListen={(from) => onListen(deck, from)}
+          onTogglePlay={onTogglePlay}
+          exporter={exporter}
+          onClose={(last) => {
+            setPresenting(null);
+            if (last !== null && !listening) setChosen(last);
+          }}
+        />
+      )}
     </section>
   );
 });

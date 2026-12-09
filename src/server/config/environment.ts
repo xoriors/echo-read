@@ -28,6 +28,12 @@ export interface ServerConfig {
   geminiTaskModels: Partial<Record<TextTask, string[]>>;
   /** Preference order for speech; empty means "use the built-in list". */
   geminiTtsModels: string[];
+  /**
+   * A Google OAuth web client id. With it, "Open in Google Slides" uploads a
+   * deck to the reader's Drive in one step; without it, the deck is downloaded
+   * for them to import.
+   */
+  googleClientId?: string;
 }
 
 const DEFAULT_PORT = 3000;
@@ -107,6 +113,7 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
     vapidPrivateKey: readSecret(env, 'VAPID_PRIVATE_KEY'),
     vapidSubject: readSecret(env, 'VAPID_SUBJECT') ?? 'mailto:noreply@echo-read.fly.dev',
     reminderSecret: readSecret(env, 'REMINDER_SECRET'),
+    googleClientId: readSecret(env, 'GOOGLE_CLIENT_ID'),
     geminiTextModels: readModelList(env, 'GEMINI_TEXT_MODELS'),
     geminiTaskModels: Object.fromEntries(
       TEXT_TASKS.map((task) => [task, readModelList(env, textModelsVariable(task))]).filter(([, models]) => models.length > 0),

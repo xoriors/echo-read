@@ -20,6 +20,7 @@ async function main(): Promise<void> {
       pushSender,
       reminderSecret: config.reminderSecret,
     },
+    googleClientId: config.googleClientId,
     papers: { discoverPapers: useCases.discoverPapers, readingList, briefQueue, askPaper: useCases.askPaper, paperFigures: useCases.paperFigures, paperSlides: useCases.paperSlides },
   });
 

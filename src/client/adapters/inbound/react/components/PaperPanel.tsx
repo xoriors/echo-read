@@ -55,6 +55,9 @@ interface PaperPanelProps {
   /** Progress (0–1) through the slides' script while they are being heard; null otherwise. */
   slidesProgress: number | null;
   onListenSlides: (deck: PaperDeck, fromSlide: number) => void;
+  /** True while speech is playing, not paused. */
+  playing: boolean;
+  onTogglePlay: () => void;
   fontSize: number;
   linkCopied: boolean;
   onListen: (layer: BriefLayer) => void;
@@ -79,6 +82,8 @@ export function PaperPanel({
   onListenAnswer,
   slidesProgress,
   onListenSlides,
+  playing,
+  onTogglePlay,
   fontSize,
   linkCopied,
   onListen,
@@ -147,7 +152,9 @@ export function PaperPanel({
         brief={brief}
         progress={slidesProgress}
         preparing={slidesProgress !== null && preparing}
+        playing={playing}
         onListen={onListenSlides}
+        onTogglePlay={onTogglePlay}
       />
 
       <PaperFigures key={`figures:${chatKey(brief)}`} brief={brief} />
