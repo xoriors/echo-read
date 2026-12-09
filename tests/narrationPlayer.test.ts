@@ -145,7 +145,7 @@ speech.requests[2].answer();
 await settle();
 
 const within = 100;
-player.playFromCharacter(player.document.chunks[2].startOffset + within);
+player.playFromCharacter(player.document.chunks[2].sourceOffset + within);
 await settle();
 
 check(speech.requests.length === 5, `a tap in a cached part requests two things (got ${speech.requests.length - 3})`);

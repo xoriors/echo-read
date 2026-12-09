@@ -16,7 +16,6 @@ import { isRating, ratingForQuizAttempt, scheduleNext } from '../../../domain/sc
 import type { StoredStudyPack, StudyRepository } from '../../../application/ports/studyRepository';
 import type { BuildStudyPackUseCase } from '../../../application/usecases/buildStudyPack';
 import type { CheckExplanationUseCase } from '../../../application/usecases/checkExplanation';
-import { DEFAULT_TEXT_MODEL } from '../../outbound/gemini/geminiContentAnalyzer';
 import { route } from './errorMiddleware';
 import { requireString } from './requestParsing';
 
@@ -27,6 +26,8 @@ export interface StudyUseCases {
   buildStudyPack: BuildStudyPackUseCase;
   checkExplanation: CheckExplanationUseCase;
   studyRepository: StudyRepository;
+  /** The study job's first-choice model, recorded on each pack and check. */
+  studyModel: string;
 }
 
 /**
@@ -40,6 +41,7 @@ export function studyRouter({
   buildStudyPack,
   checkExplanation,
   studyRepository,
+  studyModel,
 }: StudyUseCases): Router {
   const router = Router();
 
@@ -64,7 +66,7 @@ export function studyRouter({
 
       const { pack, rejected, failedBatches } = await buildStudyPack.execute({
         pages,
-        model: DEFAULT_TEXT_MODEL,
+        model: studyModel,
       });
 
       const stored = await studyRepository.save({
@@ -225,7 +227,7 @@ export function studyRouter({
 
       response.json({
         feedback,
-        model: DEFAULT_TEXT_MODEL,
+        model: studyModel,
         unverified,
       } satisfies ExplainCheckResponse);
     }),

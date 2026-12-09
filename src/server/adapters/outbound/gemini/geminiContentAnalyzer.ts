@@ -13,9 +13,6 @@ import { mapGeminiError } from './geminiErrorMapper';
 import { DEFAULT_TEXT_MODELS_BY_TASK } from './geminiModels';
 import { callWithModelFallback } from './modelFallback';
 
-/** The first choice for study packs, recorded on each pack as the model that built it. */
-export const DEFAULT_TEXT_MODEL = DEFAULT_TEXT_MODELS_BY_TASK.study[0];
-
 /** The general-purpose chain; each job's own chain lives in `geminiModels`. */
 export const DEFAULT_TEXT_MODELS: readonly string[] = DEFAULT_TEXT_MODELS_BY_TASK.reading;
 

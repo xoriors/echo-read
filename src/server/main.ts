@@ -5,11 +5,13 @@ import { loadServerConfig } from './config/environment';
 /** Process entry point: read the environment, wire the hexagon, listen. */
 async function main(): Promise<void> {
   const config = loadServerConfig();
-  const { logger, useCases, studyRepository, pushSender, readingList, briefQueue } = createServerContainer(config);
+  const { logger, useCases, studyRepository, studyModel, pushSender, readingList, briefQueue } =
+    createServerContainer(config);
 
   const app = await createHttpServer({
     useCases,
     studyRepository,
+    studyModel,
     logger,
     isProduction: config.isProduction,
     sessionSecret: config.sessionSecret,

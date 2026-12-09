@@ -56,6 +56,8 @@ export interface ServerContainer {
     sendReminders: SendRemindersUseCase;
   };
   studyRepository: StudyRepository;
+  /** First choice of the study job's model chain, as configured. */
+  studyModel: string;
   pushSender: PushSender;
   /** The reading list, which is also the queue the brief worker drains. */
   readingList: ReadingListRepository;
@@ -100,6 +102,7 @@ export function createServerContainer(config: ServerConfig): ServerContainer {
   const readingAnalyzer = analyzerFor('reading');
   const briefAnalyzer = analyzerFor('brief');
   const rankingAnalyzer = analyzerFor('ranking');
+  const studyModels = textModelsFor('study', { byTask: config.geminiTaskModels, shared: config.geminiTextModels });
   const studyAnalyzer = analyzerFor('study');
   const chatAnalyzer = analyzerFor('chat');
   const deepChatAnalyzer = new GeminiContentAnalyzer(
@@ -150,6 +153,7 @@ export function createServerContainer(config: ServerConfig): ServerContainer {
       sendReminders: new SendRemindersUseCase(studyRepository, pushSender, logger),
     },
     studyRepository,
+    studyModel: studyModels[0],
     pushSender,
     readingList,
     briefQueue,
