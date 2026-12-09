@@ -65,6 +65,32 @@ const BRIEF = {
   generatedAt: '2026-12-09T00:00:00Z',
 };
 
+const DISCOVERY = {
+  generatedAt: new Date().toISOString(),
+  ranked: true,
+  unavailableFeeds: [],
+  papers: [
+    {
+      arxivId: '2512.00003', title: 'Borrow-Checked KV Caches for LLM Inference', authors: ['Grace Hopper'],
+      abstract: 'We make the KV cache safe with ownership types.', publishedAt: '2026-12-08T00:00:00Z',
+      feeds: ['huggingface', 'arxiv'], upvotes: 87, comments: 4, codeUrl: 'https://github.com/example/kv', categories: ['cs.LG'],
+      score: 9, why: 'Rust-style ownership applied to LLM inference memory, squarely your area.',
+    },
+    {
+      arxivId: '2512.00004', title: 'Long-Context Agents That Forget on Purpose', authors: ['Alan Turing', 'A', 'B', 'C'],
+      abstract: 'Agents that prune context.', publishedAt: '2026-12-07T00:00:00Z',
+      feeds: ['arxiv'], upvotes: null, comments: null, codeUrl: null, categories: ['cs.CL'],
+      score: 7, why: 'Agents managing long context, with a cheap pruning rule.',
+    },
+    {
+      arxivId: '2512.00005', title: 'A Survey of Diffusion for Video', authors: ['Ada Lovelace'],
+      abstract: 'Video diffusion survey.', publishedAt: '2026-12-06T00:00:00Z',
+      feeds: ['huggingface'], upvotes: 230, comments: 12, codeUrl: null, categories: [],
+      score: 2, why: 'Popular, but video generation is outside your interests.',
+    },
+  ],
+};
+
 const browser = await chromium.launch({
   executablePath: process.env.CHROME_PATH || '/opt/pw-browsers/chromium-1194/chrome-linux/chrome',
 });
@@ -101,6 +127,32 @@ async function openApp(viewport) {
     await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(BRIEF) });
   });
 
+  // A reading list the stub server keeps, so statuses can move as a real
+  // queue's would: queued on add, ready on the next read.
+  const list = [];
+  const discoverRequests = [];
+  const json = (body) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  await page.route('**/api/papers/discover', async (r) => {
+    discoverRequests.push(JSON.parse(r.request().postData() ?? '{}'));
+    await r.fulfill(json(DISCOVERY));
+  });
+  await page.route('**/api/papers/reading-list', async (r) => {
+    for (const item of list) if (item.status === 'queued') item.status = 'ready';
+    await r.fulfill(json({ items: list }));
+  });
+  await page.route('**/api/papers/reading-list/add', async (r) => {
+    for (const paper of JSON.parse(r.request().postData()).papers) {
+      list.push({ ...paper, status: 'queued', error: null, addedAt: new Date().toISOString(), updatedAt: new Date().toISOString(), seenAt: null });
+    }
+    await r.fulfill(json({ items: list }));
+  });
+  await page.route('**/api/papers/reading-list/brief', async (r) => {
+    const { arxivId } = JSON.parse(r.request().postData());
+    const item = list.find((entry) => entry.arxivId === arxivId);
+    item.seenAt = new Date().toISOString();
+    await r.fulfill(json({ ...BRIEF, paper: { ...BRIEF.paper, arxivId, title: item.title } }));
+  });
+
   const spoken = [];
   await page.route('**/api/generate-speech', async (r) => {
     spoken.push(JSON.parse(r.request().postData() ?? '{}').text);
@@ -114,7 +166,7 @@ async function openApp(viewport) {
 
   await page.goto(`${BASE}/tests/pages/mobileLayout.html`);
   await page.waitForSelector('[role="tab"]');
-  return { page, briefRequests, spoken };
+  return { page, briefRequests, spoken, discoverRequests, list };
 }
 
 // --- Desktop -----------------------------------------------------------------
@@ -175,6 +227,55 @@ async function openApp(viewport) {
   await page.waitForSelector('article[aria-label="Paper brief"]');
   check(briefRequests.length === 1, 'reopening a paper from history shows its brief without asking again');
 
+  await page.close();
+}
+
+// --- Discover and the reading list ---------------------------------------------
+{
+  const { page, discoverRequests, list } = await openApp({ width: 1100, height: 900 });
+  await page.locator('[role="tab"]', { hasText: 'Papers' }).click();
+  await page.locator('button', { hasText: 'Discover' }).click();
+
+  const interests = page.getByLabel('Your interests');
+  check((await interests.inputValue()).includes('Rust'), 'interests start from sensible defaults');
+  await interests.fill('Rust, LLM inference, agents');
+  await page.locator('button[aria-pressed]', { hasText: 'cs.PL' }).click();
+  await page.locator('button', { hasText: 'Find papers' }).click();
+  await page.waitForSelector('ol[aria-label="Discovered papers"] li');
+
+  check(discoverRequests[0]?.interests === 'Rust, LLM inference, agents', 'discovery is sent the reader’s interests');
+  check(discoverRequests[0]?.categories.includes('cs.PL'), 'and the categories they picked');
+  const rows = page.locator('ol[aria-label="Discovered papers"] > li');
+  check(await rows.count() === 3, 'every paper is listed');
+  check((await rows.first().innerText()).includes('Rust-style ownership'), 'best first, with why it matters');
+  check((await rows.first().innerText()).includes('Hugging Face ▲87'), 'and where it was found');
+
+  if (SCREENSHOTS) await page.screenshot({ path: `${SCREENSHOTS}/papers-discover.png`, fullPage: true });
+
+  await rows.nth(0).locator('input[type="checkbox"]').check();
+  await rows.nth(1).locator('input[type="checkbox"]').check();
+  await page.locator('button', { hasText: 'Add 2 to reading list' }).click();
+  await page.waitForSelector('ul[aria-label="Reading list"] li');
+  check(list.length === 2 && list[0].arxivId === '2512.00003', 'the chosen papers are added');
+
+  // The stub marks them ready on the next read; the view polls while pending.
+  await page.waitForFunction(() => document.querySelectorAll('ul[aria-label="Reading list"] button').length > 0 &&
+    [...document.querySelectorAll('ul[aria-label="Reading list"] button')].some((b) => b.textContent.includes('Open brief')), null, { timeout: 15_000 });
+  check(true, 'queued briefs turn ready without a reload');
+  check((await page.locator('[role="group"][aria-label="Papers"]').innerText()).includes('2'), 'the tab counts briefs ready and unopened');
+
+  if (SCREENSHOTS) {
+    await page.waitForTimeout(400); // let the tab highlight finish its transition
+    await page.screenshot({ path: `${SCREENSHOTS}/papers-reading-list.png` });
+  }
+
+  await page.locator('ul[aria-label="Reading list"] li', { hasText: 'Borrow-Checked' }).locator('button', { hasText: 'Open brief' }).click();
+  await page.waitForSelector('article[aria-label="Paper brief"]');
+  check((await page.locator('article[aria-label="Paper brief"] h2').innerText()).includes('Borrow-Checked KV Caches'), 'a ready brief opens in the brief view');
+  check(list[0].seenAt !== null, 'and is marked seen');
+
+  await page.locator('button', { hasText: 'Discover' }).click();
+  check((await rows.first().innerText()).includes('On your list'), 'papers already listed are marked in Discover');
   await page.close();
 }
 

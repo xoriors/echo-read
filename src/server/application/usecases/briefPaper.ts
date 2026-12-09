@@ -259,7 +259,7 @@ function metadataOf(
     absUrl: arxivLinks.abs(paper),
     pdfUrl: arxivLinks.pdf(paper),
     htmlUrl: hasHtml ? arxivLinks.html(paper) : null,
-    codeUrl: parsed?.codeUrl ?? null,
+    codeUrl: parsed?.codeUrl ?? record?.codeUrl ?? null,
   };
 }
 

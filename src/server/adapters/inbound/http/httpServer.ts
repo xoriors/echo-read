@@ -6,6 +6,7 @@ import { contentRouter, type ContentUseCases } from './contentRouter';
 import { errorMiddleware } from './errorMiddleware';
 import { ownerIdentity } from './ownerIdentity';
 import { speechRouter } from './speechRouter';
+import { papersRouter, type PapersUseCases } from './papersRouter';
 import { pushRouter, type PushUseCases } from './pushRouter';
 import { studyRouter, type StudyUseCases } from './studyRouter';
 import { mountStaticSite } from './staticSite';
@@ -20,6 +21,7 @@ export interface HttpServerOptions {
   isProduction: boolean;
   sessionSecret: string;
   push: Omit<PushUseCases, 'studyRepository'>;
+  papers: PapersUseCases;
 }
 
 /**
@@ -33,6 +35,7 @@ export async function createHttpServer({
   isProduction,
   sessionSecret,
   push,
+  papers,
 }: HttpServerOptions): Promise<Express> {
   const app = express();
 
@@ -50,6 +53,7 @@ export async function createHttpServer({
     }),
   );
   app.use(pushRouter({ ...push, studyRepository }));
+  app.use(papersRouter(papers));
 
   await mountStaticSite(app, { isProduction });
 

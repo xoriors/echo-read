@@ -13,10 +13,45 @@
  * moment it was sent.
  */
 const REVIEW_QUEUE = '/api/review-queue';
+const READING_LIST = '/api/papers/reading-list';
 
 self.addEventListener('push', (event) => {
-  event.waitUntil(showDueNotification());
+  event.waitUntil(showPapersOrDue());
 });
+
+/**
+ * The same payload-free push also says "your paper briefs are ready". Which
+ * one this is gets decided the same way as the count: by asking the server
+ * now. Briefs finished and not yet opened win, because they are what the
+ * reader asked for minutes ago; otherwise it is the review reminder.
+ */
+async function showPapersOrDue() {
+  try {
+    const response = await fetch(READING_LIST, { credentials: 'same-origin' });
+    if (response.ok) {
+      const { items = [] } = await response.json();
+      const unseen = items.filter((item) => item.status === 'ready' && !item.seenAt);
+      if (unseen.length > 0) {
+        await self.registration.showNotification(
+          unseen.length === 1 ? 'Your paper brief is ready' : `${unseen.length} paper briefs are ready`,
+          {
+            body: unseen.length === 1 ? unseen[0].title : unseen.slice(0, 3).map((item) => item.title).join(' · '),
+            icon: '/favicon.svg',
+            badge: '/favicon.svg',
+            tag: 'echoread-papers',
+            renotify: true,
+            data: { url: '/?papers=reading-list' },
+          },
+        );
+        return;
+      }
+    }
+  } catch {
+    // Fall through to the review reminder, which has its own fallback line.
+  }
+
+  await showDueNotification();
+}
 
 async function showDueNotification() {
   let body = 'You have cards ready to review.';
@@ -74,7 +109,7 @@ self.addEventListener('notificationclick', (event) => {
       for (const client of windows) {
         if (new URL(client.url).origin === self.location.origin) return client.focus();
       }
-      return self.clients.openWindow('/');
+      return self.clients.openWindow(event.notification.data?.url ?? '/');
     }),
   );
 });

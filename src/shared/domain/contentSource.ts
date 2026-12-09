@@ -13,7 +13,7 @@ export const SOURCE_KIND_LABEL: Record<SourceKind, string> = {
   text: 'Text',
   pdf: 'PDF',
   video: 'Analyze Video',
-  paper: 'Paper',
+  paper: 'Papers',
 };
 
 export function isSourceKind(value: unknown): value is SourceKind {
