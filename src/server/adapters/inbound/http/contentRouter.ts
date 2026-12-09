@@ -2,9 +2,11 @@ import { Router } from 'express';
 
 import {
   API_ROUTES,
+  type BriefPaperResponse,
   type DocumentResponse,
   type VideoAnalysisResponse,
 } from '../../../../shared/contracts/api';
+import type { BriefPaperUseCase } from '../../../application/usecases/briefPaper';
 import type { AnalyzeVideoUseCase } from '../../../application/usecases/analyzeVideo';
 import type { ReadArticleUseCase } from '../../../application/usecases/readArticle';
 import type { ReadPdfUseCase } from '../../../application/usecases/readPdf';
@@ -17,6 +19,7 @@ export interface ContentUseCases {
   analyzeVideo: AnalyzeVideoUseCase;
   summarizeText: SummarizeTextUseCase;
   readPdf: ReadPdfUseCase;
+  briefPaper: BriefPaperUseCase;
 }
 
 /**
@@ -67,6 +70,16 @@ export function contentRouter(useCases: ContentUseCases): Router {
         selection: pdfSelectionOf(req.body),
       });
       res.json(document satisfies DocumentResponse);
+    }),
+  );
+
+  router.post(
+    API_ROUTES.briefPaper,
+    route(async (req, res) => {
+      const brief = await useCases.briefPaper.execute({
+        input: requireString(req.body, 'input', 'Paper link'),
+      });
+      res.json(brief satisfies BriefPaperResponse);
     }),
   );
 

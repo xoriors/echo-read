@@ -1,6 +1,8 @@
 import {
   API_ROUTES,
   type AnalyzeVideoRequest,
+  type BriefPaperRequest,
+  type BriefPaperResponse,
   type DocumentResponse,
   type ExtractPdfRequest,
   type FetchArticleRequest,
@@ -8,6 +10,7 @@ import {
   type VideoAnalysisResponse,
 } from '../../../../shared/contracts/api';
 import type { PdfSelection } from '../../../../shared/domain/contentSource';
+import type { PaperBrief } from '../../../../shared/domain/paperBrief';
 import type { ReadMode, SummaryMode } from '../../../../shared/domain/readMode';
 import type { ContentGateway, RetrievedContent } from '../../../application/ports/contentGateway';
 import { ApiClient, CONTENT_RETRY_POLICY } from './apiClient';
@@ -44,6 +47,14 @@ export class HttpContentGateway implements ContentGateway {
     return this.api.post<DocumentResponse>(
       API_ROUTES.extractPdf,
       { fileData: base64Data, readMode, selection } satisfies ExtractPdfRequest,
+      CONTENT_RETRY_POLICY,
+    );
+  }
+
+  async briefPaper(input: string): Promise<PaperBrief> {
+    return this.api.post<BriefPaperResponse>(
+      API_ROUTES.briefPaper,
+      { input } satisfies BriefPaperRequest,
       CONTENT_RETRY_POLICY,
     );
   }

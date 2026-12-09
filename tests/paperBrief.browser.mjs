@@ -1,0 +1,201 @@
+/**
+ * The Paper tab end to end in the real app: paste a link, get a layered brief,
+ * follow its section links, and listen to one layer.
+ *
+ * The server is stubbed at the network: `/api/brief-paper` answers with a
+ * fixed brief and `/api/generate-speech` records what it was asked to say. What
+ * is under test is the client — the tab, the panel and the player wiring.
+ */
+import { existsSync, mkdirSync } from 'node:fs';
+import { chromium } from 'playwright-core';
+
+const BASE = process.env.TEST_BASE_URL ?? 'http://127.0.0.1:5204';
+// Optional: a local copy of the Tailwind CDN script, for screenshots that look
+// like the app. Functional checks do not need it.
+const TAILWIND = process.env.TAILWIND_JS ?? 'tests/pages/tailwind-local.js';
+const SCREENSHOTS = process.env.SCREENSHOT_DIR;
+
+const section = (id, number, title, level = 1) => ({
+  id,
+  number,
+  title,
+  level,
+  url: `https://arxiv.org/html/2512.00001v2#${id}`,
+});
+
+const BRIEF = {
+  paper: {
+    arxivId: '2512.00001',
+    version: 2,
+    title: 'Spaced Retrieval for Language Models',
+    authors: ['Ada Lovelace', 'Alan Turing', 'Grace Hopper'],
+    published: '2025-12-01T00:00:00Z',
+    abstract: 'We study retrieval spaced over time.',
+    primaryCategory: 'cs.CL',
+    absUrl: 'https://arxiv.org/abs/2512.00001v2',
+    pdfUrl: 'https://arxiv.org/pdf/2512.00001v2',
+    htmlUrl: 'https://arxiv.org/html/2512.00001v2',
+    codeUrl: 'https://github.com/example/spaced-retrieval',
+  },
+  sections: [
+    section('S1', '1', 'Introduction'),
+    section('S2', '2', 'Method'),
+    section('S2.SS1', '2.1', 'Training setup', 2),
+    section('S3', '3', 'Results'),
+    section('A1', 'Appendix A', 'Negative results'),
+  ],
+  tldr: 'Spacing a model’s retrieval of earlier context over time, instead of retrieving everything at once, improves long-context accuracy by 12 points on four benchmarks at the same cost.',
+  summary:
+    'Long-context models lose track of facts they saw early. The authors propose spaced retrieval: the model revisits earlier chunks on a doubling schedule rather than all at once. Against massed retrieval and a sliding-window baseline on four long-context benchmarks, spaced retrieval gains 12 points on average with no extra tokens. The main caveat is that every experiment uses a single 8B model.',
+  sectionNotes: [
+    { sectionId: 'S2', heading: 'Method', points: ['Intervals double after each successful retrieval.', 'A failed retrieval resets the interval.'] },
+    { sectionId: 'S3', heading: 'Results', points: ['Twelve points better on average.', 'Largest gain on the longest inputs.'] },
+    { sectionId: 'A1', heading: 'Negative results', points: ['Random intervals did not help.'] },
+  ],
+  lessons: [
+    { text: 'When information is revisited matters as much as whether it is revisited.', sectionIds: ['S3'] },
+    { text: 'A fixed schedule beat a learned one, which suggests the signal is simple.', sectionIds: ['S2', 'A1'] },
+  ],
+  practical: [{ text: 'Try a doubling re-read schedule in your RAG pipeline before tuning anything learned.', sectionIds: ['S2.SS1'] }],
+  limitations: [{ text: 'Not stated by the authors: one model size only, so scaling is untested.', sectionIds: [] }],
+  openQuestions: [{ text: 'Does the gain hold for models over 70B parameters?', sectionIds: [] }],
+  keyTerms: [{ term: 'Massed retrieval', definition: 'Retrieving all earlier context in one step.', sectionId: 'S2' }],
+  readFrom: 'html',
+  droppedCitations: 1,
+  generatedAt: '2026-12-09T00:00:00Z',
+};
+
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME_PATH || '/opt/pw-browsers/chromium-1194/chrome-linux/chrome',
+});
+
+const failures = [];
+const check = (ok, label) => {
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}`);
+  if (!ok) failures.push(label);
+};
+
+async function openApp(viewport) {
+  const page = await browser.newPage({ viewport, isMobile: viewport.width < 640, deviceScaleFactor: SCREENSHOTS ? 2 : 1 });
+  page.on('pageerror', (e) => console.log('  [page error]', String(e).slice(0, 200)));
+
+  if (existsSync(TAILWIND)) {
+    const tailwind = (r) => r.fulfill({ path: TAILWIND, contentType: 'application/javascript' });
+    await page.route('https://cdn.tailwindcss.com', tailwind);
+    await page.route('https://cdn.tailwindcss.com/**', tailwind);
+  } else {
+    await page.route('https://cdn.tailwindcss.com/**', (r) => r.fulfill({ body: '', contentType: 'application/javascript' }));
+    await page.route('https://cdn.tailwindcss.com', (r) => r.fulfill({ body: '', contentType: 'application/javascript' }));
+  }
+
+  await page.route('**/api/review-queue', (r) =>
+    r.fulfill({ status: 200, contentType: 'application/json', body: '{"cards":[],"questions":[]}' }),
+  );
+  await page.route('**/api/push/config', (r) =>
+    r.fulfill({ status: 200, contentType: 'application/json', body: '{"applicationServerKey":null}' }),
+  );
+
+  const briefRequests = [];
+  await page.route('**/api/brief-paper', async (r) => {
+    briefRequests.push(JSON.parse(r.request().postData() ?? '{}'));
+    await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(BRIEF) });
+  });
+
+  const spoken = [];
+  await page.route('**/api/generate-speech', async (r) => {
+    spoken.push(JSON.parse(r.request().postData() ?? '{}').text);
+    // A tenth of a second of silence: 16-bit PCM at 24 kHz.
+    await r.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ base64Audio: Buffer.alloc(4_800).toString('base64'), model: 'test-tts' }),
+    });
+  });
+
+  await page.goto(`${BASE}/tests/pages/mobileLayout.html`);
+  await page.waitForSelector('[role="tab"]');
+  return { page, briefRequests, spoken };
+}
+
+// --- Desktop -----------------------------------------------------------------
+{
+  const { page, briefRequests, spoken } = await openApp({ width: 1100, height: 900 });
+
+  await page.locator('[role="tab"]', { hasText: 'Paper' }).click();
+  const input = page.getByLabel('Paper link or arXiv id');
+  check(await input.count() === 1, 'the Paper tab has its own input');
+  check(await page.locator('button', { hasText: 'Learn' }).count() === 0, 'and no read-mode selector: the brief is the product');
+
+  await input.fill('https://example.com/not-a-paper');
+  await page.locator('button', { hasText: 'Brief Me' }).click();
+  await page.waitForFunction(() => document.body.innerText.includes('does not look like an arXiv paper'));
+  check(briefRequests.length === 0, 'a link that is not a paper is refused before any request');
+
+  await input.fill('https://huggingface.co/papers/2512.00001');
+  await page.locator('button', { hasText: 'Brief Me' }).click();
+  await page.waitForSelector('article[aria-label="Paper brief"]');
+  check(briefRequests[0]?.input === 'https://huggingface.co/papers/2512.00001', 'the link is sent as typed; the server reads the id');
+
+  const brief = page.locator('article[aria-label="Paper brief"]');
+  const text = await brief.innerText();
+  check(text.includes('Spaced Retrieval for Language Models'), 'the brief shows the title');
+  check(text.includes('Ada Lovelace, Alan Turing, Grace Hopper'), 'and the authors');
+  check(text.indexOf('TL;DR') < text.indexOf('Summary') && text.indexOf('Summary') < text.indexOf('Takeaways'), 'layers run shallow to deep');
+  check(text.includes('Lessons learned') && text.includes('What to take from it') && text.includes('Open questions'), 'takeaways are grouped');
+  check(text.includes('1 section reference the AI made up was removed'), 'dropped citations are disclosed');
+
+  const citation = brief.getByRole('link', { name: '§2.1', exact: true });
+  check((await citation.getAttribute('href')) === 'https://arxiv.org/html/2512.00001v2#S2.SS1', 'citations link to the section in the paper');
+  check((await brief.locator('a', { hasText: 'Code' }).getAttribute('href')) === BRIEF.paper.codeUrl, 'the code repository is linked');
+
+  check(spoken.length === 0, 'nothing is spoken until the reader asks');
+  check(await page.locator('button', { hasText: 'Listen to briefing' }).getAttribute('aria-pressed') === 'true', 'the briefing is ready in the player');
+
+  if (SCREENSHOTS) {
+    mkdirSync(SCREENSHOTS, { recursive: true });
+    await brief.screenshot({ path: `${SCREENSHOTS}/paper-desktop.png` });
+  }
+
+  await page.locator('section[aria-label="TL;DR"] button', { hasText: 'Listen' }).click();
+  await page.waitForFunction(() => document.querySelector('section[aria-label="TL;DR"] button')?.getAttribute('aria-pressed') === 'true');
+  await page.waitForTimeout(300);
+  check(spoken.some((said) => said.includes('Spacing a model')), 'Listen on a layer speaks that layer');
+  check(!spoken.some((said) => said.includes('Lessons learned')), 'and only that layer');
+
+  await page.locator('summary', { hasText: '§2 Method' }).click();
+  check(await page.locator('a', { hasText: 'Read this section in the paper' }).first().getAttribute('href') === 'https://arxiv.org/html/2512.00001v2#S2', 'each section note links to its section');
+
+  if (SCREENSHOTS) await page.screenshot({ path: `${SCREENSHOTS}/paper-full.png`, fullPage: true });
+
+  // The library keeps the brief, so reopening needs no new request.
+  await page.reload();
+  await page.waitForSelector('[role="tab"]');
+  await page.locator('header button', { hasText: 'History' }).click();
+  await page.locator('text=Spaced Retrieval for Language Models').first().click();
+  await page.waitForSelector('article[aria-label="Paper brief"]');
+  check(briefRequests.length === 1, 'reopening a paper from history shows its brief without asking again');
+
+  await page.close();
+}
+
+// --- Phone -------------------------------------------------------------------
+{
+  const { page } = await openApp({ width: 390, height: 844 });
+  await page.locator('[role="tab"]', { hasText: 'Paper' }).click();
+  await page.getByLabel('Paper link or arXiv id').fill('2512.00001');
+  await page.locator('button', { hasText: 'Brief Me' }).click();
+  await page.waitForSelector('article[aria-label="Paper brief"]');
+
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  check(overflow <= 0, `nothing overflows sideways on a phone (${overflow}px)`);
+  if (SCREENSHOTS) await page.locator('article[aria-label="Paper brief"]').screenshot({ path: `${SCREENSHOTS}/paper-phone.png` });
+  await page.close();
+}
+
+await browser.close();
+
+if (failures.length > 0) {
+  console.error(`\n${failures.length} failed`);
+  process.exit(1);
+}
+console.log('\nall passed');

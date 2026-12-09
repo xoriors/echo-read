@@ -1,5 +1,6 @@
 import type { SourceKind } from '../../../shared/domain/contentSource';
 import type { GroundingSource } from '../../../shared/domain/groundingSource';
+import type { PaperBrief } from '../../../shared/domain/paperBrief';
 import {
   recordInHistory,
   saveForLater,
@@ -17,6 +18,7 @@ export interface NewLibraryEntry {
   text: string;
   sources: GroundingSource[];
   videoSource: GroundingSource | null;
+  paper?: PaperBrief;
 }
 
 /**

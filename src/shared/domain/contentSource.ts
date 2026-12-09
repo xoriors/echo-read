@@ -4,7 +4,7 @@
  * `SourceKind` is the ubiquitous language for "where did this text come from",
  * used by the UI tabs, the library entries and the server use cases alike.
  */
-export const SOURCE_KINDS = ['url', 'text', 'pdf', 'video'] as const;
+export const SOURCE_KINDS = ['url', 'text', 'pdf', 'video', 'paper'] as const;
 
 export type SourceKind = (typeof SOURCE_KINDS)[number];
 
@@ -13,6 +13,7 @@ export const SOURCE_KIND_LABEL: Record<SourceKind, string> = {
   text: 'Text',
   pdf: 'PDF',
   video: 'Analyze Video',
+  paper: 'Paper',
 };
 
 export function isSourceKind(value: unknown): value is SourceKind {

@@ -289,3 +289,74 @@ Text:
 ${sourceText}`,
   };
 }
+
+/** What the brief prompt is told about the paper besides its text. */
+export interface PaperBriefContext {
+  title: string;
+  authors: readonly string[];
+  abstract: string;
+  /**
+   * The paper's text, each section opened by a marker such as
+   * `[S3.SS2] 3.2 Methods and Baselines`. Absent when the paper is attached
+   * as a PDF instead, because arXiv has no HTML rendering of it.
+   */
+  sectionedText?: string;
+}
+
+/**
+ * Asks for a layered brief of a research paper.
+ *
+ * The reader is busy and technical: they want to know in two sentences whether
+ * the paper matters to them, in a paragraph what it did, and then what to
+ * *take* from it. So the prompt pushes hard on specifics — numbers, baselines,
+ * datasets — because a brief that says "improves performance significantly"
+ * has told the reader nothing, and on separating what the authors claim from
+ * what the brief itself judges, because a summary that adopts a paper's own
+ * framing uncritically is advertising.
+ *
+ * The output is read aloud as well as shown, so it is written as plain
+ * sentences: no Markdown, and maths said in words rather than LaTeX.
+ *
+ * Section ids must come from the markers, because the caller drops every id it
+ * cannot find in the paper's outline.
+ */
+export function paperBriefPrompt({ title, authors, abstract, sectionedText }: PaperBriefContext): Prompt {
+  const citing = sectionedText
+    ? `The paper's text is below. Each section starts with a marker in square
+brackets holding its id, then its number and title, e.g. "[S3.SS2] 3.2 Methods".
+Whenever a field asks for section ids, use ids exactly as they appear in those
+markers. Never invent an id. Cite the most specific section that supports the
+claim; cite nothing rather than guess.`
+    : `The paper is attached as a PDF. It has no section ids, so leave every
+"sectionIds" list empty and every "sectionId" an empty string. In "heading",
+give the section's number and title as printed in the paper.`;
+
+  return {
+    systemInstruction: [
+      'You brief busy engineers and researchers on research papers so they can decide what matters without reading the whole paper.',
+      'You are concrete: you name the method, the baselines, the datasets and the numbers.',
+      'You never invent results, numbers or claims that are not in the paper.',
+      'You keep what the authors claim separate from your own judgement, and say which is which.',
+      'Your output is read aloud as well as shown: write plain sentences without Markdown, and say mathematics in words instead of LaTeX.',
+    ].join(' '),
+    userPrompt: `Write a brief of this paper as JSON matching the supplied schema.
+
+Title: ${title}
+Authors: ${authors.join(', ') || 'unknown'}
+Abstract: ${abstract || 'not available'}
+
+Fields:
+- "tldr": two or three sentences. What problem, what they did, the headline result with its number.
+- "summary": one paragraph of 120 to 180 words: the problem and why it matters, the approach and what is new about it, how it was evaluated (against what, on what), the main results with numbers, and the most important caveat.
+- "sectionNotes": for each main section of the paper in order, and for any appendix that holds something a reader would miss (negative results, costs, key ablations), 2 to 4 short points saying what that section establishes. Skip references and boilerplate. "heading" is the section's title.
+- "lessons": 3 to 5 lessons learned: the insights that generalise beyond this paper's exact setup.
+- "practical": 3 to 5 things a practitioner could take from it and use or try, stated as concrete actions or rules of thumb.
+- "limitations": 2 to 4 limitations and caveats. Include those the authors state, and any you see in the evaluation yourself; start the latter with "Not stated by the authors:".
+- "openQuestions": 2 or 3 questions the paper leaves open, worth following up.
+- "keyTerms": 3 to 8 terms a reader needs, each defined in one sentence as the paper uses it.
+
+Each list item is one or two sentences. ${citing}
+
+${sectionedText ? `Paper text:\n${sectionedText}` : ''}`.trim(),
+  };
+}

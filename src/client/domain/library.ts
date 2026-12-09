@@ -1,5 +1,6 @@
 import type { SourceKind } from '../../shared/domain/contentSource';
 import type { GroundingSource } from '../../shared/domain/groundingSource';
+import type { PaperBrief } from '../../shared/domain/paperBrief';
 
 /** Something the reader already opened, kept so they can return to it. */
 export interface LibraryEntry {
@@ -13,6 +14,8 @@ export interface LibraryEntry {
   text: string;
   sources: GroundingSource[];
   videoSource: GroundingSource | null;
+  /** Kept whole, so reopening a paper shows its brief without another model call. */
+  paper?: PaperBrief;
   createdAt: number;
 }
 
