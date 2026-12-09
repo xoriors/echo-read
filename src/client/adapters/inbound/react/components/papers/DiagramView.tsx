@@ -1,7 +1,6 @@
 import '@excalidraw/excalidraw/index.css';
 
-import { Excalidraw, convertToExcalidrawElements, exportToBlob, exportToSvg } from '@excalidraw/excalidraw';
-import { parseMermaidToExcalidraw } from '@excalidraw/mermaid-to-excalidraw';
+import { Excalidraw, exportToBlob, exportToSvg } from '@excalidraw/excalidraw';
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { PaperDiagram } from '../../../../../../shared/domain/paperChat';
@@ -9,9 +8,9 @@ import { downloadBlob } from '../../../../outbound/browser/browserApis';
 import { parseTheme } from '../../../../../domain/theme';
 import { DownloadIcon } from '../icons';
 import { DiagramSource } from './DiagramSource';
+import { diagramScene, type DiagramScene } from '../../../../outbound/browser/diagramImage';
 
 type ExcalidrawApi = Parameters<NonNullable<React.ComponentProps<typeof Excalidraw>['excalidrawAPI']>>[0];
-type Scene = { elements: ReturnType<typeof convertToExcalidrawElements>; files: Record<string, unknown> };
 
 /**
  * A diagram from an answer, drawn as an editable Excalidraw sketch.
@@ -21,7 +20,7 @@ type Scene = { elements: ReturnType<typeof convertToExcalidrawElements>; files: 
  * the reader still gets something to read.
  */
 function DiagramView({ diagram }: { diagram: PaperDiagram }): React.JSX.Element {
-  const [scene, setScene] = useState<Scene | null>(null);
+  const [scene, setScene] = useState<DiagramScene | null>(null);
   const [failed, setFailed] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const api = useRef<ExcalidrawApi | null>(null);
@@ -31,10 +30,9 @@ function DiagramView({ diagram }: { diagram: PaperDiagram }): React.JSX.Element 
     let cancelled = false;
     setScene(null);
     setFailed(false);
-    parseMermaidToExcalidraw(diagram.mermaid, { themeVariables: { fontSize: '16px' } })
-      .then(({ elements, files }) => {
-        if (cancelled) return;
-        setScene({ elements: convertToExcalidrawElements(elements, { regenerateIds: false }), files: files ?? {} });
+    diagramScene(diagram.mermaid)
+      .then((made) => {
+        if (!cancelled) setScene(made);
       })
       .catch(() => {
         if (!cancelled) setFailed(true);

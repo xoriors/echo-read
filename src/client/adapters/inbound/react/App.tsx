@@ -526,6 +526,8 @@ export default function App(): React.JSX.Element {
             onListenAnswer={handleListenAnswer}
             slidesProgress={narration.isLoaded && readingAlong && heldPaper?.kind === 'slides' ? narration.documentProgress : null}
             onListenSlides={handleListenSlides}
+            playing={narration.state === PlaybackState.Playing}
+            onTogglePlay={togglePlay}
             readAlong={
               // Slides follow the voice themselves; the script is not shown again.
               narration.isLoaded && readingAlong && heldPaper && heldPaper.kind !== 'slides'

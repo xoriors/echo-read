@@ -7,6 +7,7 @@ import {
   type DiscoverPapersResponse,
   type PaperFiguresRequest,
   type PaperFiguresResponse,
+  type PaperExportConfigResponse,
   type PaperSlidesRequest,
   type PaperSlidesResponse,
   type ReadingListAddRequest,
@@ -46,6 +47,7 @@ export class HttpPaperGateway implements PaperGateway {
    * of waiting on arXiv again. A failure is forgotten, so it can be retried.
    */
   private readonly figuresByPaper = new Map<string, Promise<PaperFigure[]>>();
+  private clientId: Promise<string | null> | null = null;
 
   constructor(private readonly api: ApiClient) {}
 
@@ -91,6 +93,18 @@ export class HttpPaperGateway implements PaperGateway {
   /** One model call, as a question is: tried once more, not five times. */
   slides(paper: string): Promise<PaperDeck> {
     return this.api.post<PaperSlidesResponse>(API_ROUTES.paperSlides, { paper } satisfies PaperSlidesRequest, ASK_RETRY_POLICY);
+  }
+
+  /** Asked once per page load; a failed ask is asked again next time. */
+  googleClientId(): Promise<string | null> {
+    this.clientId ??= this.api
+      .get<PaperExportConfigResponse>(API_ROUTES.paperExportConfig, LIST_RETRY_POLICY)
+      .then((config) => config.googleClientId)
+      .catch((error: unknown) => {
+        this.clientId = null;
+        throw error;
+      });
+    return this.clientId;
   }
 
   figures(paper: string): Promise<PaperFigure[]> {

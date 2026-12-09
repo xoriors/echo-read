@@ -161,6 +161,11 @@ export function sectionLabel(section: PaperSection): string {
 }
 
 /** Names as a listener would hear them: "A, B and C", or "A et al." past three. */
+/** `§3.2`, `Appendix B`, or the title when the heading has no number. */
+export function citationText(section: PaperSection): string {
+  return section.number ? (/^appendix/i.test(section.number) ? section.number : `§${section.number}`) : section.title;
+}
+
 export function authorLine(authors: readonly string[]): string {
   if (authors.length === 0) return '';
   if (authors.length > 3) return `${authors[0]} et al.`;

@@ -7,6 +7,7 @@ import {
   type BriefPaperResponse,
   type DiscoverPapersResponse,
   type PaperFiguresResponse,
+  type PaperExportConfigResponse,
   type PaperSlidesResponse,
   type ReadingListResponse,
 } from '../../../../shared/contracts/api';
@@ -39,7 +40,10 @@ export interface PapersUseCases {
  * Like the study routes, every reading-list route works from the signed owner
  * cookie, never from an id the client sends.
  */
-export function papersRouter({ discoverPapers, readingList, briefQueue, askPaper, paperFigures, paperSlides }: PapersUseCases): Router {
+export function papersRouter(
+  { discoverPapers, readingList, briefQueue, askPaper, paperFigures, paperSlides }: PapersUseCases,
+  { googleClientId }: { googleClientId?: string } = {},
+): Router {
   const router = Router();
   const now = (): string => new Date().toISOString();
 
@@ -126,6 +130,11 @@ export function papersRouter({ discoverPapers, readingList, briefQueue, askPaper
       response.json(deck satisfies PaperSlidesResponse);
     }),
   );
+
+  // A client id is public by design: the browser shows it to Google.
+  router.get(API_ROUTES.paperExportConfig, (_request, response) => {
+    response.json({ googleClientId: googleClientId ?? null } satisfies PaperExportConfigResponse);
+  });
 
   return router;
 }
