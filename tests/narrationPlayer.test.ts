@@ -71,6 +71,7 @@ class FakeAudio implements AudioOutput {
   }
 
   setPlaybackRate(): void {}
+  setVolume(): void {}
 }
 
 class HandTicker implements Ticker {

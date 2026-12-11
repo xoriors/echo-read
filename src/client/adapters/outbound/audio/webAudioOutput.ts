@@ -26,6 +26,7 @@ export class WebAudioOutput implements AudioOutput {
   private restingPositionSeconds = 0;
   private currentDurationSeconds = 0;
   private rate = 1;
+  private volume = 1;
 
   constructor(private readonly sampleRate: number = NARRATION_SAMPLE_RATE) {}
 
@@ -102,6 +103,12 @@ export class WebAudioOutput implements AudioOutput {
     this.rate = rate;
   }
 
+  setVolume(volume: number): void {
+    this.volume = volume;
+    // Before the first clip there is no context yet; `ensureContext` applies it.
+    if (this.gain) this.gain.gain.value = volume;
+  }
+
   private ensureContext(): AudioContext {
     if (this.context) return this.context;
 
@@ -110,6 +117,7 @@ export class WebAudioOutput implements AudioOutput {
 
     this.context = new AudioContextCtor({ sampleRate: this.sampleRate });
     this.gain = this.context.createGain();
+    this.gain.gain.value = this.volume;
     this.gain.connect(this.context.destination);
 
     return this.context;

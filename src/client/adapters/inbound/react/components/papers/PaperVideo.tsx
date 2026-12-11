@@ -11,6 +11,7 @@ import { downloadBlob } from '../../../../outbound/browser/browserApis';
 import { VideoPlayback, canExportVideo, exportVideo, prepareVideo, type PreparedVideo } from '../../../../outbound/video/explainerVideo';
 import { useContainer } from '../../ContainerContext';
 import { CloseIcon, DownloadIcon, LoaderIcon, PauseIcon, PlayIcon } from '../icons';
+import { VolumeControl } from '../VolumeControl';
 
 /**
  * Videos already voiced, so closing and reopening (or watching again after an
@@ -37,7 +38,7 @@ interface PaperVideoProps {
  * Keys: Space play/pause, ←/→ five seconds, C captions, Esc close.
  */
 export function PaperVideo({ brief, deck, voice, onClose }: PaperVideoProps): React.JSX.Element {
-  const { speech, player } = useContainer();
+  const { speech, player, volume } = useContainer();
   const [video, setVideo] = useState<PreparedVideo | null>(null);
   const [voiced, setVoiced] = useState<{ done: number; total: number }>({ done: 0, total: deck.slides.length });
   const [error, setError] = useState<string | null>(null);
@@ -68,11 +69,13 @@ export function PaperVideo({ brief, deck, voice, onClose }: PaperVideoProps): Re
       while (prepared.size > PREPARED_KEPT) prepared.delete(prepared.keys().next().value!);
     }
     let cancelled = false;
+    let detachVolume: (() => void) | null = null;
     making
       .then((ready) => {
         if (cancelled) return;
         const audio = new VideoPlayback(ready.soundtrack, ready.timeline.duration);
         audio.onEnded = () => setPlaying(false);
+        detachVolume = volume.attach(audio);
         playback.current = audio;
         setVideo(ready);
         void audio.play(0).then(() => setPlaying(true)).catch(() => undefined);
@@ -82,11 +85,12 @@ export function PaperVideo({ brief, deck, voice, onClose }: PaperVideoProps): Re
       });
     return () => {
       cancelled = true;
+      detachVolume?.();
       playback.current?.close();
       playback.current = null;
       abort.current?.abort();
     };
-  }, [brief, deck, player, speech, voice]);
+  }, [brief, deck, player, speech, voice, volume]);
 
   // Draw the frame for the playback's time, every animation frame.
   useEffect(() => {
@@ -241,6 +245,7 @@ export function PaperVideo({ brief, deck, voice, onClose }: PaperVideoProps): Re
           className="flex-1"
         />
         <span className="text-sm tabular-nums">{clockTime(duration)}</span>
+        <VolumeControl sliderClassName="hidden sm:block w-20" buttonClassName="hover:text-white" />
       </div>
 
       <div className="flex w-full flex-wrap items-center justify-center gap-2 px-3 pb-3 text-sm" role="toolbar" aria-label="Video">

@@ -11,8 +11,10 @@ import { BroadcastStatusChannel } from '../adapters/outbound/status/broadcastSta
 import { LocalStorageLibraryRepository } from '../adapters/outbound/storage/localStorageLibraryRepository';
 import { LocalStoragePaperChatRepository } from '../adapters/outbound/storage/localStoragePaperChatRepository';
 import { LocalStoragePaperDeckRepository } from '../adapters/outbound/storage/localStoragePaperDeckRepository';
+import { LocalStorageVolumeRepository } from '../adapters/outbound/storage/localStorageVolumeRepository';
 import { CardSpeaker } from '../application/cardSpeaker';
 import { NarrationPlayer } from '../application/narrationPlayer';
+import { VolumeControl } from '../application/volumeControl';
 import type { PaperChatRepository } from '../application/ports/paperChatRepository';
 import type { PaperDeckRepository } from '../application/ports/paperDeckRepository';
 import type { PaperGateway } from '../application/ports/paperGateway';
@@ -27,6 +29,8 @@ export interface AppContainer {
   /** Speaks one card without disturbing the document being narrated. */
   cardSpeaker: CardSpeaker;
   player: NarrationPlayer;
+  /** One remembered volume for every output that speaks. */
+  volume: VolumeControl;
   library: LibraryService;
   /** Paper discovery and the reading list. */
   papers: PaperGateway;
@@ -55,9 +59,14 @@ export function createAppContainer(): AppContainer {
   // clock, and so a card never becomes the narrated document.
   const cardAudio = new WebAudioOutput(NARRATION_SAMPLE_RATE);
 
+  const narrationAudio = new WebAudioOutput(NARRATION_SAMPLE_RATE);
+  const volume = new VolumeControl(new LocalStorageVolumeRepository());
+  volume.attach(narrationAudio);
+  volume.attach(cardAudio);
+
   const player = new NarrationPlayer({
     speech,
-    audio: new WebAudioOutput(NARRATION_SAMPLE_RATE),
+    audio: narrationAudio,
     ticker: new AnimationFrameTicker(),
     status,
     defaultVoice: DEFAULT_VOICE,
@@ -68,6 +77,7 @@ export function createAppContainer(): AppContainer {
     study: new ManageStudyUseCase(new HttpStudyGateway(api), status),
     cardSpeaker: new CardSpeaker(speech, cardAudio, status, DEFAULT_VOICE),
     player,
+    volume,
     library: new LibraryService(new LocalStorageLibraryRepository()),
     papers: new HttpPaperGateway(api),
     paperChats: new LocalStoragePaperChatRepository(),

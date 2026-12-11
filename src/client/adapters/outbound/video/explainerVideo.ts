@@ -122,6 +122,8 @@ export class VideoPlayback {
   private context: AudioContext | null = null;
   private source: AudioBufferSourceNode | null = null;
   private buffer: AudioBuffer | null = null;
+  private gain: GainNode | null = null;
+  private volume = 1;
   /** Context time at which the soundtrack's zero would have played. */
   private origin = 0;
   private pausedAt = 0;
@@ -140,7 +142,12 @@ export class VideoPlayback {
 
   async play(from = this.pausedAt): Promise<void> {
     this.stopSource();
-    this.context ??= new AudioContext({ sampleRate: NARRATION_SAMPLE_RATE });
+    if (!this.context) {
+      this.context = new AudioContext({ sampleRate: NARRATION_SAMPLE_RATE });
+      this.gain = this.context.createGain();
+      this.gain.gain.value = this.volume;
+      this.gain.connect(this.context.destination);
+    }
     if (this.context.state === 'suspended') await this.context.resume();
     if (!this.buffer) {
       this.buffer = this.context.createBuffer(1, this.soundtrack.length, NARRATION_SAMPLE_RATE);
@@ -149,7 +156,7 @@ export class VideoPlayback {
     const start = Math.max(0, Math.min(from, this.duration - 0.05));
     const source = this.context.createBufferSource();
     source.buffer = this.buffer;
-    source.connect(this.context.destination);
+    source.connect(this.gain!);
     source.onended = () => {
       if (this.source !== source) return;
       this.source = null;
@@ -172,10 +179,17 @@ export class VideoPlayback {
     if (wasPlaying) void this.play(this.pausedAt);
   }
 
+  /** Gain, 0–1, for the soundtrack now and after. The exported file is unaffected. */
+  setVolume(volume: number): void {
+    this.volume = volume;
+    if (this.gain) this.gain.gain.value = volume;
+  }
+
   close(): void {
     this.stopSource();
     void this.context?.close().catch(() => undefined);
     this.context = null;
+    this.gain = null;
   }
 
   private stopSource(): void {
