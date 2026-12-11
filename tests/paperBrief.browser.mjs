@@ -423,6 +423,24 @@ async function openApp(viewport) {
   await drawn.locator('canvas').first().waitFor({ timeout: 30_000 });
   check(true, 'a diagram is drawn as an editable sketch');
   check(await drawn.getByRole('button', { name: /PNG/ }).isEnabled(), 'and can be downloaded');
+  const canvasBox = drawn.getByTestId('diagram-canvas');
+  const smallHeight = (await canvasBox.boundingBox())?.height ?? 0;
+  await drawn.getByRole('button', { name: 'Full screen' }).click();
+  await page.waitForFunction(() => document.querySelector('figure[aria-label="Diagram: Spaced retrieval"]')?.hasAttribute('data-fullscreen'));
+  await page.waitForTimeout(300);
+  const fullHeight = (await canvasBox.boundingBox())?.height ?? 0;
+  check(fullHeight > smallHeight + 100 && (await drawn.locator('canvas').count()) > 0, 'a diagram opens full screen, keeping the drawing');
+  await drawn.getByRole('button', { name: 'Exit full screen' }).click();
+  await page.waitForFunction(() => !document.querySelector('figure[aria-label="Diagram: Spaced retrieval"]')?.hasAttribute('data-fullscreen'));
+  check(true, 'and leaves it again');
+  // Where the browser has no Fullscreen API (iPhone Safari), the diagram covers the page instead.
+  await page.evaluate(() => Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, get: () => false }));
+  await drawn.getByRole('button', { name: 'Full screen' }).click();
+  check((await drawn.getAttribute('data-fullscreen')) === 'overlay' && (await page.evaluate(() => document.body.style.overflow)) === 'hidden', 'without the Fullscreen API it covers the page');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.querySelector('figure[aria-label="Diagram: Spaced retrieval"]')?.hasAttribute('data-fullscreen'));
+  check((await page.evaluate(() => document.body.style.overflow)) !== 'hidden', 'and Escape puts it back');
+  await page.evaluate(() => delete document.fullscreenEnabled);
   if (SCREENSHOTS) {
     await page.waitForTimeout(800);
     await page.getByRole('button', { name: /Settings/ }).click();
