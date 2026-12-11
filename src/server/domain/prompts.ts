@@ -1,6 +1,7 @@
 import { isRangedSelection, type PdfSelection } from '../../shared/domain/contentSource';
 import { OPTIONS_PER_QUIZ_ITEM } from '../../shared/domain/studyPack';
 import type { ReadMode, SummaryMode } from '../../shared/domain/readMode';
+import { formatTimestamp } from '../../shared/domain/videoNotes';
 
 /**
  * The editorial rules of EchoRead, expressed as prompts.
@@ -144,16 +145,26 @@ export function pdfPrompt(readMode: ReadMode, selection: PdfSelection): Prompt {
  * so bump it whenever the prompt or the shape of its answer changes: the old
  * analyses then stop matching and every video is analysed again.
  * 2: notes from the video itself instead of web search results.
+ * 3: notes as sections with times, answered as JSON.
  */
-export const VIDEO_PROMPT_VERSION = 2;
+export const VIDEO_PROMPT_VERSION = 3;
 
-/** Asks the model to write notes from the video it is shown. */
-export function videoContentPrompt(): Prompt {
+/**
+ * asks the model to write notes with times from the video it is shown.
+ * duration is the real length in seconds, when we know it.
+ */
+export function videoContentPrompt(duration: number | null = null): Prompt {
+  // telling the model how long the video is keeps its times inside the video
+  const length =
+    duration === null
+      ? []
+      : [`The video is ${formatTimestamp(duration, duration >= 3600)} long, so no time can be later than that.`];
+
   return {
     systemInstruction: [
       'You are writing notes so the reader never has to watch this video.',
       'You can see and hear the attached video. Write only what is in the video.',
-      `If you cannot access the video, respond with the single phrase: "${REFUSAL_SENTINEL} Unable to analyze content."`,
+      'Answer only with the JSON that was asked for.',
     ].join(' '),
     userPrompt: [
       'Write notes for the attached YouTube video.',
@@ -165,15 +176,19 @@ export function videoContentPrompt(): Prompt {
       "- Separate the speaker's claims and opinions from demonstrated facts. Mark opinions with (opinion).",
       "- Don't pad. If the video has little substance, say so.",
       '',
-      'Your output must follow this format:',
-      '**TL;DR:**',
-      '- [the main points, three or four bullets]',
+      'Structure:',
+      '- title: the title of the video.',
+      '- tldr: three bullets at most, the main points.',
+      '- sections: the video split in order, each with a start and an end.',
+      '- points: the details of a section, each with the time where it is said or shown.',
+      '- resources: tools, books, papers or links the video mentions, each with the time.',
       '',
-      '**Notes:**',
-      '[the notes, grouped by topic, with a short bold heading for each topic]',
-      '',
-      '**Mentioned resources:**',
-      '- [tools, books, papers or links the video mentions, or "None"]',
+      'Every time is written as minutes and seconds from the start of the video, like 12:22.',
+      'When the video is an hour or longer, write hours too, like 1:02:15.',
+      'Read each time from the clock of the video, do not guess it.',
+      ...length,
+      'A point must be inside the start and end of its section. Sections must not overlap.',
+      'Write plain text. Do not use markdown, no asterisks.',
     ].join('\n'),
   };
 }
