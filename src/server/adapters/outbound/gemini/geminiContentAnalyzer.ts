@@ -1,4 +1,4 @@
-import { ThinkingLevel } from '@google/genai';
+import { ThinkingLevel, type Part } from '@google/genai';
 
 import { dedupeSources, groundingSourceOf, type GroundingSource } from '../../../../shared/domain/groundingSource';
 import type {
@@ -34,6 +34,7 @@ export class GeminiContentAnalyzer implements ContentAnalyzer {
   async analyze({
     prompt,
     attachments = [],
+    videoUrl,
     useWebSearch = false,
     responseSchema,
     thinking = this.thinking,
@@ -44,15 +45,16 @@ export class GeminiContentAnalyzer implements ContentAnalyzer {
       operationName: 'analyze',
       mapError: (error) => mapGeminiError(error, 'Failed to process content with Gemini.'),
       operation: async (model) => {
+        // The video goes first, then the files, then the question.
+        const parts: Part[] = [
+          ...(videoUrl ? [{ fileData: { fileUri: videoUrl } }] : []),
+          ...attachments.map(({ mimeType, data }) => ({ inlineData: { mimeType, data } })),
+          { text: prompt.userPrompt },
+        ];
         const request = (withThinking: boolean) =>
           this.clients.get().models.generateContent({
             model,
-            contents: {
-              parts: [
-                ...attachments.map(({ mimeType, data }) => ({ inlineData: { mimeType, data } })),
-                { text: prompt.userPrompt },
-              ],
-            },
+            contents: { parts },
             config: {
               systemInstruction: prompt.systemInstruction,
               ...(useWebSearch ? { tools: [{ googleSearch: {} }] } : {}),

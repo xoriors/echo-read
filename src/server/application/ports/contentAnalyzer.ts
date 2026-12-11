@@ -11,6 +11,10 @@ export interface AnalysisRequest {
   prompt: Prompt;
   /** Files to reason over alongside the prompt, e.g. a PDF. */
   attachments?: readonly DocumentAttachment[];
+
+  /** link of a public youtube video, gemini opens it by itself */
+  videoUrl?: string;
+
   /** Let the model consult the live web and report what it grounded on. */
   useWebSearch?: boolean;
   /**
