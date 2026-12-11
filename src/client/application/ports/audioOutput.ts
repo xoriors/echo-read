@@ -26,4 +26,6 @@ export interface AudioOutput {
   stop(): void;
   positionSeconds(): number;
   setPlaybackRate(rate: number): void;
+  /** Gain, 0–1. Applies to what is playing now and everything played after. */
+  setVolume(volume: number): void;
 }

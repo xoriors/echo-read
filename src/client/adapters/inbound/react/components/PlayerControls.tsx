@@ -5,6 +5,7 @@ import type { NarrationSnapshot } from '../../../../application/narrationPlayer'
 import { Checkbox, LabelledSelect } from './controls';
 import { ChevronUpIcon, LoaderIcon, NextIcon, PauseIcon, PlayIcon, RewindIcon, SlidersIcon, StopIcon } from './icons';
 import { SLEEP_TIMER_OPTIONS } from '../hooks/useSleepTimer';
+import { VolumeControl } from './VolumeControl';
 
 export interface ReadingPreferences {
   fontSize: number;
@@ -165,8 +166,12 @@ export function PlayerControls({
 
               {/* Outside the dimmed group on purpose: opening the settings is
                   not a playback command, and a reader waiting on audio can
-                  still read what is set. */}
-              <div className="flex justify-end">
+                  still read what is set. Volume too: it can be set before
+                  anything plays, so the first word is not a shout. On a phone
+                  the bar keeps only the mute button; the slider is in the
+                  sheet, beside the hardware buttons that usually do the job. */}
+              <div className="flex items-center justify-end gap-1 sm:gap-3">
+                <VolumeControl sliderClassName="hidden sm:block w-20 lg:w-24" />
                 <button
                   type="button"
                   onClick={() => setAdvancedOpen((open) => !open)}
@@ -265,6 +270,10 @@ function AdvancedControls({
           options={voices.map((voice) => ({ value: voice, label: voice }))}
           onChange={onVoiceChange}
         />
+        <div className="sm:hidden flex items-center space-x-2 bg-raised px-3 py-2 rounded-md border border-line-strong shadow-sm">
+          <span className="text-lg font-semibold text-secondary mr-1">Volume:</span>
+          <VolumeControl sliderClassName="w-28" />
+        </div>
         <LabelledSelect
           id="speed-control"
           label="Speed:"
