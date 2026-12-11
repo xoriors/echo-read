@@ -1,12 +1,16 @@
-import { ContentUnavailableError, ValidationError } from '../../../shared/domain/errors';
-import { dedupeSources } from '../../../shared/domain/groundingSource';
+import { ContentUnavailableError, UpstreamError, ValidationError } from '../../../shared/domain/errors';
 import type { VideoAnalysis } from '../../domain/contentDocument';
-import { isRefusal, VIDEO_PROMPT_VERSION, videoAnalysisPrompt } from '../../domain/prompts';
+import { isRefusal, VIDEO_PROMPT_VERSION, videoContentPrompt } from '../../domain/prompts';
 import { parseVideoAnalysis } from '../../domain/videoAnalysisParser';
+import { normalizeYoutubeUrl } from '../../domain/youtubeUrl';
 import { youtubeVideoId } from '../../domain/youtubeVideoId';
 import type { ContentAnalyzer } from '../ports/contentAnalyzer';
 import type { Logger } from '../ports/logger';
 import type { VideoAnalysisCache } from '../ports/videoAnalysisCache';
+import type { VideoTitleFetcher } from '../ports/videoTitleFetcher';
+
+const UNAVAILABLE_MESSAGE =
+  'This video cannot be analyzed. Only public YouTube videos can be analyzed, not private, unlisted or removed ones.';
 
 export interface AnalyzeVideoCommand {
   url: string;
@@ -18,10 +22,10 @@ export interface AnalyzeVideoCommand {
 const UNKNOWN_MODEL = 'unknown';
 
 /**
- * Research a video through web search and report back what it is about.
- * The model has no direct access to the video, only to what the web says.
- * A YouTube video that was already analysed with the current prompt is served
- * from the cache instead, so it costs neither time nor video quota again.
+ * Writes notes from a YouTube video. The model gets the video itself, not
+ * what the web says about it. A video that was already analysed with the
+ * current prompt is served from the cache instead, so it costs neither time
+ * nor video quota again.
  */
 export class AnalyzeVideoUseCase {
   /**
@@ -33,18 +37,18 @@ export class AnalyzeVideoUseCase {
   constructor(
     private readonly analyzer: ContentAnalyzer,
     private readonly cache: VideoAnalysisCache,
+    private readonly titleFetcher: VideoTitleFetcher,
     private readonly logger: Logger,
   ) {}
 
   async execute({ url, refresh = false }: AnalyzeVideoCommand): Promise<VideoAnalysis> {
     if (!url?.trim()) throw new ValidationError('URL is required');
 
-    // Only a YouTube video has an id to cache it under; anything else is
-    // analysed every time, as before.
-    const videoId = youtubeVideoId(url);
+    // Throws a validation error when the link is not a YouTube video.
+    const videoUrl = normalizeYoutubeUrl(url);
+    const videoId = youtubeVideoId(videoUrl);
     if (videoId === null) {
-      const fresh = await this.analyze(url);
-      return fresh.analysis;
+      return (await this.analyze(videoUrl)).analysis;
     }
     if (!refresh) {
       const cached = await this.readCache(videoId);
@@ -59,7 +63,7 @@ export class AnalyzeVideoUseCase {
       return running;
     }
 
-    const analysis = this.analyzeAndSave(url, videoId);
+    const analysis = this.analyzeAndSave(videoUrl, videoId);
     this.inFlight.set(videoId, analysis);
     try {
       return await analysis;
@@ -69,32 +73,42 @@ export class AnalyzeVideoUseCase {
   }
 
   /** Analyses a video and keeps the result for next time. */
-  private async analyzeAndSave(url: string, videoId: string): Promise<VideoAnalysis> {
-    const fresh = await this.analyze(url);
+  private async analyzeAndSave(videoUrl: string, videoId: string): Promise<VideoAnalysis> {
+    const fresh = await this.analyze(videoUrl);
     await this.writeCache(videoId, fresh.analysis, fresh.model);
     return fresh.analysis;
   }
 
-  /** Asks the model, and turns its reply into analysis. */
-  private async analyze(url: string): Promise<{ analysis: VideoAnalysis; model: string }> {
-    const { text, sources, model } = await this.analyzer.analyze({
-      prompt: videoAnalysisPrompt(url),
-      useWebSearch: true,
-    });
-
-    if (!text.trim() || isRefusal(text)) {
-      throw new ContentUnavailableError(
-        'The AI could not analyze this video. It might be private, age-restricted, or lacks sufficient public information.',
-      );
+  /** Shows the model the video, and turns its notes into an analysis. */
+  private async analyze(videoUrl: string): Promise<{ analysis: VideoAnalysis; model: string }> {
+    let text: string;
+    let model: string | undefined;
+    try {
+      ({ text, model } = await this.analyzer.analyze({
+        prompt: videoContentPrompt(),
+        videoUrl,
+      }));
+    } catch (error) {
+      // Gemini answers 403 when it cannot open the video, for example a private one.
+      if (error instanceof UpstreamError && error.status === 403) {
+        throw new ContentUnavailableError(UNAVAILABLE_MESSAGE);
+      }
+      throw error;
     }
 
-    const parsed = parseVideoAnalysis(text, url);
-    const analysis: VideoAnalysis = {
-      text: parsed.analysis,
-      sources: dedupeSources(sources),
-      videoSource: parsed.videoSource,
-    };
-    return { analysis, model: model ?? UNKNOWN_MODEL };
+    if (!text.trim() || isRefusal(text)) {
+      throw new ContentUnavailableError(UNAVAILABLE_MESSAGE);
+    }
+
+    const { analysis, videoSource } = parseVideoAnalysis(text, videoUrl);
+
+    // The title comes from YouTube; the model does not know it.
+    const title = await this.titleFetcher.fetchTitle(videoUrl);
+    if (title) {
+      videoSource.title = title;
+    }
+
+    return { analysis: { text: analysis, sources: [], videoSource }, model: model ?? UNKNOWN_MODEL };
   }
 
   /**

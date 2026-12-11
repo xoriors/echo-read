@@ -41,6 +41,7 @@ import { VapidPushSender } from '../adapters/outbound/push/vapidPushSender';
 import type { PushSender } from '../application/ports/pushSender';
 import type { StudyRepository } from '../application/ports/studyRepository';
 import type { ServerConfig } from './environment';
+import { YoutubeTitleFetcher } from '../adapters/outbound/youtube/youtubeTitleFetcher';
 
 export interface ServerContainer {
   logger: Logger;
@@ -143,7 +144,7 @@ export function createServerContainer(config: ServerConfig): ServerContainer {
     database,
     useCases: {
       readArticle: new ReadArticleUseCase(articleFetcher, readingAnalyzer, logger),
-      analyzeVideo: new AnalyzeVideoUseCase(readingAnalyzer, videoAnalysisCache, logger),
+      analyzeVideo: new AnalyzeVideoUseCase(readingAnalyzer, videoAnalysisCache, new YoutubeTitleFetcher(logger), logger),
       summarizeText: new SummarizeTextUseCase(readingAnalyzer),
       readPdf: new ReadPdfUseCase(readingAnalyzer),
       briefPaper,

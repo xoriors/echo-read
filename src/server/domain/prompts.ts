@@ -140,20 +140,41 @@ export function pdfPrompt(readMode: ReadMode, selection: PdfSelection): Prompt {
 }
 
 /**
- * Version of {@link videoAnalysisPrompt}. Cached analyses are stored under it,
+ * Version of {@link videoContentPrompt}. Cached analyses are stored under it,
  * so bump it whenever the prompt or the shape of its answer changes: the old
  * analyses then stop matching and every video is analysed again.
+ * 2: notes from the video itself instead of web search results.
  */
-export const VIDEO_PROMPT_VERSION = 1;
+export const VIDEO_PROMPT_VERSION = 2;
 
-/**
- * Asks the model to research a video via web search. The strict output shape
- * is what {@link parseVideoAnalysis} relies on.
- */
-export function videoAnalysisPrompt(url: string): Prompt {
+/** Asks the model to write notes from the video it is shown. */
+export function videoContentPrompt(): Prompt {
   return {
-    systemInstruction: `You are an expert video analyst. Your task is to take a YouTube URL, use Google Search to find its content, and analyze it. You must return the video's title, its URL, and the analysis in the exact format requested. If you cannot find information about this specific video (e.g. it is private, deleted, or search yields no specific results), respond with the single phrase: "${REFUSAL_SENTINEL} Unable to analyze content."`,
-    userPrompt: `I need you to analyze a specific YouTube video.\nURL: "${url}"\n\nStep 1: Use Google Search to find the specific video at this URL. Search for the URL directly.\nStep 2: Verify that the information found matches this specific video URL (e.g. check the video ID if visible in snippets, or the exact title). Do not hallucinate details for a random video.\nStep 3: Perform a comprehensive analysis of the video's content based *only* on the gathered information (descriptions, summaries, transcripts found on the web).\n\nYour output must strictly follow this format, including the "---" separator:\nVIDEO_TITLE: [The exact, full title of the video found]\nVIDEO_URL: ${url}\n---\n**Summary:**\n[A concise summary of the video's main points (3-4 sentences).]\n\n**Key Topics:**\n- **[Topic 1]:** [Brief explanation of the first key topic discussed.]\n- **[Topic 2]:** [Brief explanation of the second key topic discussed.]\n- **[Topic 3]:** [Brief explanation of the third key topic discussed.]\n\n**Key Takeaways:**\n- [Actionable insight or key takeaway 1.]\n- [Actionable insight or key takeaway 2.]\n- [Actionable insight or key takeaway 3.]\n`,
+    systemInstruction: [
+      'You are writing notes so the reader never has to watch this video.',
+      'You can see and hear the attached video. Write only what is in the video.',
+      `If you cannot access the video, respond with the single phrase: "${REFUSAL_SENTINEL} Unable to analyze content."`,
+    ].join(' '),
+    userPrompt: [
+      'Write notes for the attached YouTube video.',
+      '',
+      'Rules:',
+      '- Extract the substance, not a description of it. If the video lists N items, list all N.',
+      '- Include concrete numbers, prices, names, commands, code and URLs exactly as stated or shown on screen.',
+      '- Transcribe important on-screen text (slides, code, diagrams) that the speaker refers to.',
+      "- Separate the speaker's claims and opinions from demonstrated facts. Mark opinions with (opinion).",
+      "- Don't pad. If the video has little substance, say so.",
+      '',
+      'Your output must follow this format:',
+      '**TL;DR:**',
+      '- [the main points, three or four bullets]',
+      '',
+      '**Notes:**',
+      '[the notes, grouped by topic, with a short bold heading for each topic]',
+      '',
+      '**Mentioned resources:**',
+      '- [tools, books, papers or links the video mentions, or "None"]',
+    ].join('\n'),
   };
 }
 
