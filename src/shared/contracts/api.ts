@@ -31,7 +31,6 @@ export const API_ROUTES = {
   askPaper: '/api/papers/ask',
   paperFigures: '/api/papers/figures',
   paperSlides: '/api/papers/slides',
-  paperExportConfig: '/api/papers/export-config',
   extractPdf: '/api/extract-pdf',
   generateSpeech: '/api/generate-speech',
   studyPack: '/api/study-pack',
@@ -88,11 +87,6 @@ export interface PaperSlidesRequest {
 }
 
 export type PaperSlidesResponse = PaperDeck;
-
-/** What the browser needs to send a deck to Google Slides; null when that is not set up. */
-export interface PaperExportConfigResponse {
-  googleClientId: string | null;
-}
 
 export interface AskPaperResponse {
   answer: PaperChatTurn;

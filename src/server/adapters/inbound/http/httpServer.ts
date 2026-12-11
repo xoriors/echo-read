@@ -23,8 +23,6 @@ export interface HttpServerOptions {
   sessionSecret: string;
   push: Omit<PushUseCases, 'studyRepository'>;
   papers: PapersUseCases;
-  /** Lets "Open in Google Slides" upload straight to Drive. */
-  googleClientId?: string;
 }
 
 /**
@@ -40,7 +38,6 @@ export async function createHttpServer({
   sessionSecret,
   push,
   papers,
-  googleClientId,
 }: HttpServerOptions): Promise<Express> {
   const app = express();
 
@@ -59,7 +56,7 @@ export async function createHttpServer({
     }),
   );
   app.use(pushRouter({ ...push, studyRepository }));
-  app.use(papersRouter(papers, { googleClientId }));
+  app.use(papersRouter(papers));
 
   await mountStaticSite(app, { isProduction });
 
