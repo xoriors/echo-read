@@ -88,6 +88,7 @@ export class GeminiContentAnalyzer implements ContentAnalyzer {
           text: response.text?.trim() ?? '',
           sources: useWebSearch ? readGroundingSources(response) : [],
           incomplete: isIncomplete(response),
+          model,
         };
       },
     });

@@ -72,7 +72,10 @@ Other scripts:
 npm run typecheck   # tsc --noEmit
 npm run build       # client bundle + server bundle into dist/
 npm start           # run the built server (needs NODE_ENV=production)
+npm test            # every test suite, including the ones in a real browser
 ```
+
+The browser suites need Chromium. Run `npm run test:browser-install`.
 
 ## Architecture
 

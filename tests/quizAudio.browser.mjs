@@ -1,9 +1,8 @@
-import { chromium } from 'playwright-core';
+import { launchChromium } from './browser.mjs';
 
 const BASE = process.env.TEST_BASE_URL ?? 'http://127.0.0.1:5204';
 
-const browser = await chromium.launch({
-  executablePath: '/opt/pw-browsers/chromium-1194/chrome-linux/chrome',
+const browser = await launchChromium({
   args: ['--autoplay-policy=no-user-gesture-required'],
 });
 const page = await browser.newPage();

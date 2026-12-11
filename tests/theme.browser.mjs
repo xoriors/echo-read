@@ -5,12 +5,11 @@
  * choice — a toggle that only flips the page background leaves the rest of the
  * product looking like it still lives in the other theme.
  */
-import { chromium } from 'playwright-core';
+import { launchChromium } from './browser.mjs';
 
 const BASE = process.env.TEST_BASE_URL ?? 'http://127.0.0.1:5204';
 
-const browser = await chromium.launch({
-  executablePath: process.env.CHROME_PATH || '/opt/pw-browsers/chromium-1194/chrome-linux/chrome',
+const browser = await launchChromium({
   args: ['--no-sandbox', '--disable-dev-shm-usage'],
 });
 const context = await browser.newContext();
