@@ -1,0 +1,30 @@
+<!doctype html>
+<html>
+  <head><meta charset="utf-8" /><title>skip map probe</title></head>
+  <body>
+    <div id="root"></div>
+    <pre id="out"></pre>
+    <script type="module">
+      import React from 'react';
+      import { createRoot } from 'react-dom/client';
+      import '/src/client/adapters/inbound/react/theme.css';
+      import { SkipMap } from '/src/client/adapters/inbound/react/components/video/SkipMap.tsx';
+
+      // A 10-minute video: 1 min intro, 2 min sponsor, 6 min content, 1 min outro.
+      createRoot(document.getElementById('root')).render(
+        React.createElement(SkipMap, {
+          verdict: { call: 'skim', reason: 'The middle is the useful part.', watchOnly: [] },
+          segments: [
+            { start: 0, end: 60, kind: 'intro' },
+            { start: 60, end: 180, kind: 'sponsor' },
+            { start: 180, end: 540, kind: 'content' },
+            { start: 540, end: 600, kind: 'outro' },
+          ],
+          durationSeconds: 600,
+        }),
+      );
+
+      document.getElementById('out').textContent = 'READY';
+    </script>
+  </body>
+</html>
