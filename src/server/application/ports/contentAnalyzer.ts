@@ -42,6 +42,8 @@ export interface AnalysisResult {
    * that simply had nothing in it.
    */
   incomplete?: boolean;
+  /** Which model answered. */
+  model?: string;
 }
 
 /**
