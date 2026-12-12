@@ -113,6 +113,12 @@ export function notesLength(notes: VideoNotes): number {
   for (const point of notes.focus?.points ?? []) {
     consider(point.t);
   }
+  for (const segment of notes.segments ?? []) {
+    consider(segment.end);
+  }
+  for (const range of notes.verdict?.watchOnly ?? []) {
+    consider(range.end);
+  }
 
   return biggest;
 }

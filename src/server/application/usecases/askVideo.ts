@@ -144,17 +144,11 @@ export class AskVideoUseCase {
       ? { start: Math.max(0, lookAt.start - CLIP_PADDING_SECONDS), end: lookAt.end + CLIP_PADDING_SECONDS }
       : null;
     if (clip && duration !== null) clip.end = Math.min(clip.end, duration);
-    this.logger.info('Sending the video to the model for a question', { videoId, clipped: clip !== null });
-
-    const result = await this.videoAnalyzer.analyze({
-      prompt: videoQuestionPrompt(asked, clip),
-      videoUrl: `https://www.youtube.com/watch?v=${videoId}`,
-      ...(clip ? { videoClip: clip } : {}),
-      ...(!clip && duration !== null && duration > LOW_DETAIL_FROM_SECONDS ? { videoDetail: 'low' as const } : {}),
-      responseSchema: FROM_VIDEO_SCHEMA,
-    });
-    const answer = result.incomplete ? null : parseAnswer(result.text, duration);
-    if (!answer) throw new UpstreamError('The AI could not answer that. Please try again.', 502);
+    let answer = await this.fromVideo(videoId, asked, clip, duration);
+    // The notes only guessed where to look; a miss there says nothing about the rest of the video.
+    if (clip && (!answer.covered || answer.citations.length === 0)) {
+      answer = await this.fromVideo(videoId, asked, null, duration);
+    }
 
     // An answer must rest on a moment of the video, or say the video has none.
     if (!answer.covered || answer.citations.length === 0) {
@@ -162,6 +156,25 @@ export class AskVideoUseCase {
       return { answer: said || NOT_COVERED_ANSWER, covered: false, citations: [], from: 'video' };
     }
     return { answer: answer.answer, covered: true, citations: answer.citations, from: 'video' };
+  }
+
+  private async fromVideo(
+    videoId: string,
+    question: string,
+    clip: { start: number; end: number } | null,
+    duration: number | null,
+  ): Promise<ParsedAnswer> {
+    this.logger.info('Sending the video to the model for a question', { videoId, clipped: clip !== null });
+    const result = await this.videoAnalyzer.analyze({
+      prompt: videoQuestionPrompt(question, clip),
+      videoUrl: `https://www.youtube.com/watch?v=${videoId}`,
+      ...(clip ? { videoClip: clip } : {}),
+      ...(!clip && duration !== null && duration > LOW_DETAIL_FROM_SECONDS ? { videoDetail: 'low' as const } : {}),
+      responseSchema: FROM_VIDEO_SCHEMA,
+    });
+    const answer = result.incomplete ? null : parseAnswer(result.text, duration);
+    if (!answer) throw new UpstreamError('The AI could not answer that. Please try again.', 502);
+    return answer;
   }
 
   private async fromNotes(notes: VideoNotes, question: string, duration: number | null): Promise<ParsedAnswer | null> {

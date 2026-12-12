@@ -51,7 +51,7 @@ export class VideoJobs {
     this.sweep();
     // Validates the link and goal before a job exists for them.
     const { videoId } = videoIdOf(command.url);
-    const key = videoCacheKey(videoId, normalizeGoal(command.goal));
+    const key = videoCacheKey(videoId, normalizeGoal(command.goal), command.detail);
 
     if (!command.refresh) {
       for (const job of this.jobs.values()) {

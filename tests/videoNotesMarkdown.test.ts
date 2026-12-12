@@ -67,5 +67,11 @@ const short = videoNotesToMarkdown({ title: '', tldr: [], sections: [{ start: 65
 });
 check(short.includes('[1:05]') && !short.includes('duration:'), 'a short video has no hours and an unknown length is left out');
 
+const literal = videoNotesToMarkdown(
+  { title: 'x', tldr: ['Call __init__ with *args'], sections: [], resources: [] },
+  { videoId: 'o4I_hOz_MLw', durationSeconds: null, analyzedAt: '2026-11-14' },
+);
+check(literal.includes('Call \\_\\_init\\_\\_ with \\*args'), 'text from the video is escaped, so __init__ is not rendered bold');
+
 console.log(failures.length === 0 ? '\nDONE all passed' : `\nDONE ${failures.length} failed`);
 process.exit(failures.length === 0 ? 0 : 1);

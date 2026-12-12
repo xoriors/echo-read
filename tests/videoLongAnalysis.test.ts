@@ -145,6 +145,29 @@ const noSponsors: SponsorSegmentSource = { async segmentsFor() { return []; } };
   check(analysis.durationSeconds === TWO_HOURS && analysis.cached === false, 'the length is reported, and it is not from the cache');
 }
 
+// ── a part that comes back empty is asked again, and a refresh does not reuse saved parts ──
+{
+  class EmptyOnce extends PartAnalyzer {
+    empties = 0;
+    async analyze(request: AnalysisRequest): Promise<AnalysisResult> {
+      if (request.videoUrl && request.videoClip?.start === 1470 && this.empties === 0) {
+        this.empties += 1;
+        this.requests.push(request);
+        return { text: JSON.stringify({ title: '', tldr: [], sections: [], resources: [], segments: [] }), sources: [], model: 'm' };
+      }
+      return super.analyze(request);
+    }
+  }
+  const analyzer = new EmptyOnce();
+  const chunkCache = new MemoryChunks();
+  const useCase = new AnalyzeVideoUseCase(analyzer, new MemoryCache(), titles, details(TWO_HOURS), logger, { chunkCache });
+  const analysis = await useCase.execute({ url: LINK });
+  check(analysis.notes.sections.length === 5 && analyzer.requests.filter((r) => r.videoClip?.start === 1470).length === 2, 'an empty part is asked again instead of leaving a gap');
+  analyzer.requests = [];
+  await useCase.execute({ url: LINK, refresh: true });
+  check(analyzer.requests.filter((r) => r.videoUrl).length === 5, 'Re-analyze sends every part again');
+}
+
 // ── a model that counts from the clip start ─────────────────────────────
 {
   const analyzer = new PartAnalyzer();
@@ -189,6 +212,7 @@ const noSponsors: SponsorSegmentSource = { async segmentsFor() { return []; } };
   check(focused.notes.focus?.goal === 'Just the pricing' && focused.notes.focus.points[0].text === 'goal point', 'a goal gets a focus block with its points');
   check(analyzer.requests[1].prompt.userPrompt.includes('"Just the pricing"'), 'the goal is in the prompt');
   check(cache.rows.has(`${VIDEO_ID}:4`) && cache.rows.has(`${videoCacheKey(VIDEO_ID, 'Just the pricing')}:4`), 'goal notes are cached apart from generic ones');
+  check(videoCacheKey(VIDEO_ID, null, 'high') !== videoCacheKey(VIDEO_ID, null), 'high-detail notes are cached apart from the usual ones');
   check(videoCacheKey(VIDEO_ID, 'just the pricing?') === videoCacheKey(VIDEO_ID, 'Just the pricing'), 'the same goal in other words of case and punctuation shares a cache row');
 
   const again = await useCase.execute({ url: LINK, goal: 'just the pricing' });
@@ -270,6 +294,13 @@ const noSponsors: SponsorSegmentSource = { async segmentsFor() { return []; } };
   const fromVideo = await new AskVideoUseCase(notCovered, watcher, cache, logger).execute({ videoId: VIDEO_ID, question: 'Is there an annual plan?' });
   check(fromVideo.from === 'video' && fromVideo.citations[0].t === 720, 'a question the notes miss goes to the video');
   check(watcher.requests[0].videoClip?.start === 570 && watcher.requests[0].videoClip?.end === 930, 'clipped to the part the notes point to, with some margin');
+
+  let asks = 0;
+  const missesClip = new Scripted((r) =>
+    ++asks && r.videoClip ? { covered: false, answer: 'Not here.', citations: [] } : { covered: true, answer: 'At 30:00.', citations: [{ t: '30:00', quote: 'there' }] },
+  );
+  const wider = await new AskVideoUseCase(notCovered, missesClip, cache, logger).execute({ videoId: VIDEO_ID, question: 'Where is it?' });
+  check(wider.covered && wider.citations[0].t === 1800 && missesClip.requests.length === 2 && !missesClip.requests[1].videoClip, 'a miss in the clip the notes guessed asks the whole video before saying it is not covered');
 
   const nothing = new Scripted(() => ({ covered: false, answer: '', citations: [] }));
   const none = await new AskVideoUseCase(nothing, nothing, cache, logger).execute({ videoId: VIDEO_ID, question: 'Who won the 1998 World Cup?' });

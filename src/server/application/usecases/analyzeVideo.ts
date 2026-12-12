@@ -70,14 +70,17 @@ export function normalizeGoal(goal: string | null | undefined): string | null {
 }
 
 /**
- * Where notes for this video and goal are cached. Without a goal it is the
- * video id, so generic notes are shared by everyone; with one, a hash of the
- * goal is added, so a goal never changes what others get.
+ * Where notes for this video, goal and detail are cached. Without a goal it
+ * is the video id, so generic notes are shared by everyone; with one, a hash
+ * of the goal is added, so a goal never changes what others get. Notes made
+ * at high detail are kept apart too, so asking for them is never answered
+ * with low-detail notes.
  */
-export function videoCacheKey(videoId: string, goal: string | null): string {
-  if (!goal) return videoId;
-  const hash = createHash('sha256').update(goal.toLowerCase().replace(/[.?!\s]+$/, '')).digest('hex').slice(0, 16);
-  return `${videoId}~${hash}`;
+export function videoCacheKey(videoId: string, goal: string | null, detail: VideoDetailChoice = 'auto'): string {
+  const hash = goal
+    ? `~${createHash('sha256').update(goal.toLowerCase().replace(/[.?!\s]+$/, '')).digest('hex').slice(0, 16)}`
+    : '';
+  return `${videoId}${hash}${detail === 'high' ? '~hi' : ''}`;
 }
 
 /** The video id of a link, or a validation error. */
@@ -117,7 +120,7 @@ export class AnalyzeVideoUseCase {
     const { url, refresh = false } = command;
     const { videoId, videoUrl } = videoIdOf(url);
     const goal = normalizeGoal(command.goal);
-    const key = videoCacheKey(videoId, goal);
+    const key = videoCacheKey(videoId, goal, command.detail);
     const cached = await this.readCache(key);
     if (!refresh && cached) {
       this.logger.info('Video analysis served from cache', { videoId, analyzedAt: cached.createdAt });
@@ -155,7 +158,8 @@ export class AnalyzeVideoUseCase {
       ...cached.analysis,
       durationSeconds: cached.analysis.durationSeconds ?? cached.durationSeconds,
       channel: cached.analysis.channel ?? null,
-      analyzedAt: isoFromSqlite(cached.createdAt),
+      // A repair rewrites the row without a new analysis; the analysis keeps its own date.
+      analyzedAt: cached.analysis.analyzedAt || isoFromSqlite(cached.createdAt),
       cached: true,
     };
   }
@@ -180,8 +184,13 @@ export class AnalyzeVideoUseCase {
       if (duration === null) return this.fromCache(cached);
       const notes = cleanVideoNotes(cached.analysis.notes, duration);
       if (notes.sections.length || notes.tldr.length) {
-        const repaired = this.analysisOf(meta, notes);
-        await this.writeCache(key, repaired, cached.model, duration);
+        // Only the times were checked again; nothing new was analysed.
+        const repaired: VideoAnalysis = {
+          ...this.analysisOf(meta, notes),
+          analyzedAt: this.fromCache(cached).analyzedAt,
+          cached: true,
+        };
+        await this.writeCache(key, { ...repaired, cached: false }, cached.model, duration);
         return repaired;
       }
       // Every cached section was beyond the end. Ask again with the real length.
@@ -191,7 +200,7 @@ export class AnalyzeVideoUseCase {
     const sponsor = this.sponsorSegments(videoId);
     const { notes, model } =
       chunks.length > 1
-        ? await this.analyzeLong({ ...meta, key, goal, chunks, detail: command.detail, onProgress: command.onProgress })
+        ? await this.analyzeLong({ ...meta, key, goal, chunks, refresh, detail: command.detail, onProgress: command.onProgress })
         : await this.analyzeWhole({ ...meta, goal, onProgress: command.onProgress, detail: command.detail });
 
     // Viewers marked these by hand; they beat the model's guess where both exist.
@@ -255,6 +264,8 @@ export class AnalyzeVideoUseCase {
     duration: number | null;
     goal: string | null;
     chunks: VideoChunk[];
+    /** Re-analysis: saved parts are not reused, only replaced. */
+    refresh: boolean;
     detail?: VideoDetailChoice;
     onProgress?: (progress: VideoProgress) => void;
   }): Promise<Analysed> {
@@ -277,7 +288,7 @@ export class AnalyzeVideoUseCase {
 
     const runChunk = async (index: number): Promise<void> => {
       const chunk = chunks[index];
-      const saved = await this.readChunk(job.key, chunk);
+      const saved = job.refresh ? null : await this.readChunk(job.key, chunk);
       if (saved) {
         done[index] = saved.notes;
         models.add(saved.model);
@@ -292,6 +303,10 @@ export class AnalyzeVideoUseCase {
         try {
           const result = await this.ask(job.videoUrl, duration, job.goal, chunk, detail);
           const notes = clipToChunk(toAbsoluteTimes(result.notes, chunk), chunk);
+          // A part with no sections is a part missing from the notes; ask again rather than keep it.
+          if (cleanVideoNotes(notes, duration).sections.length === 0) {
+            throw new UpstreamError('The AI returned empty notes for a part of the video.', 502);
+          }
           done[index] = notes;
           models.add(result.model);
           states[index].state = 'done';

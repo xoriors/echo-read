@@ -25,13 +25,16 @@ function yamlString(value: string): string {
   return JSON.stringify(value);
 }
 
-/** Square brackets would end a link label early. */
-function linkLabel(text: string): string {
-  return text.replace(/\\/g, '\\\\').replace(/\[/g, '\\[').replace(/\]/g, '\\]');
+/** One line of literal text: a stray newline cannot break a list, and `__init__` or `*` stay as written. */
+function oneLine(text: string): string {
+  return text
+    .replace(/\s*\n\s*/g, ' ')
+    .trim()
+    .replace(/[\\`*_[\]<>#|~]/g, (char) => `\\${char}`);
 }
 
-/** One line of text, so a stray newline from the model cannot break a list. */
-function oneLine(text: string): string {
+/** One line, unescaped: for YAML, which has its own quoting. */
+function plainLine(text: string): string {
   return text.replace(/\s*\n\s*/g, ' ').trim();
 }
 
@@ -46,8 +49,8 @@ export function videoNotesToMarkdown(notes: VideoNotes, meta: VideoMarkdownMeta)
     `[${formatTimestamp(seconds, withHours)}](${youtubeTimeLink(meta.videoId, seconds)})`;
   const url = `https://www.youtube.com/watch?v=${meta.videoId}`;
 
-  const front = ['---', `title: ${yamlString(oneLine(notes.title) || url)}`];
-  if (meta.channel) front.push(`channel: ${yamlString(oneLine(meta.channel))}`);
+  const front = ['---', `title: ${yamlString(plainLine(notes.title) || url)}`];
+  if (meta.channel) front.push(`channel: ${yamlString(plainLine(meta.channel))}`);
   front.push(`url: ${url}`);
   if (meta.durationSeconds !== null && meta.durationSeconds > 0) {
     front.push(`duration: ${yamlString(formatTimestamp(meta.durationSeconds, withHours))}`);
@@ -95,7 +98,7 @@ export function videoNotesToMarkdown(notes: VideoNotes, meta: VideoMarkdownMeta)
     for (const resource of notes.resources) {
       const href = safeVideoResourceUrl(resource.url);
       const label = oneLine(resource.label);
-      lines.push(`- ${time(resource.t)} ${href ? `[${linkLabel(label)}](<${href}>)` : label}`);
+      lines.push(`- ${time(resource.t)} ${href ? `[${label}](<${href}>)` : label}`);
     }
     lines.push('');
   }

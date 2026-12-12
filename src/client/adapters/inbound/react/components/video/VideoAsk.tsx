@@ -9,7 +9,8 @@ interface VideoAskProps {
   turns: readonly VideoQaTurn[];
   asking: boolean;
   error: string | null;
-  onAsk: (question: string) => void;
+  /** Resolves true once answered; a failed question stays in the box to try again. */
+  onAsk: (question: string) => Promise<boolean>;
   onSeek?: (seconds: number) => void;
 }
 
@@ -19,8 +20,10 @@ export function VideoAsk({ videoId, withHours, turns, asking, error, onAsk, onSe
   const submit = (): void => {
     const asked = question.trim();
     if (!asked || asking) return;
-    onAsk(asked);
-    setQuestion('');
+    void onAsk(asked).then((answered) => {
+      // Only clear what was sent, not something typed while waiting.
+      if (answered) setQuestion((current) => (current.trim() === asked ? '' : current));
+    });
   };
 
   return (

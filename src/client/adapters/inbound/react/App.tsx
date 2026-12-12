@@ -140,8 +140,11 @@ export default function App(): React.JSX.Element {
   /** The parts of a long video that are done, while the rest are analysed. */
   const [videoProgress, setVideoProgress] = useState<VideoProgress | null>(null);
   const [videoQaHistory, setVideoQaHistory] = useState(() => videoQa.read());
-  const [askingVideo, setAskingVideo] = useState(false);
-  const [askError, setAskError] = useState<string | null>(null);
+  /** The video a question is on its way for, and the last failed question's video and message. */
+  const [askingVideoId, setAskingVideoId] = useState<string | null>(null);
+  const [askError, setAskError] = useState<{ videoId: string; message: string } | null>(null);
+  /** Bumped whenever another document opens, so a re-analysis still running knows it is stale. */
+  const documentGeneration = useRef(0);
   const [markdownCopied, setMarkdownCopied] = useState(false);
   /** Bumped whenever narration starts, so an embedded video stops. */
   const [videoPauseSignal, setVideoPauseSignal] = useState(0);
@@ -207,6 +210,7 @@ export default function App(): React.JSX.Element {
     setError(null);
     setOpenDocument(null);
     holdPaper(null, false);
+    documentGeneration.current += 1;
     player.reset();
     setIsFetching(true);
     setVideoProgress(null);
@@ -282,6 +286,7 @@ export default function App(): React.JSX.Element {
   const handleReanalyze = useCallback(async () => {
     const current = openDocument;
     if (!current?.video || !current.url) return;
+    const generation = documentGeneration.current;
     setError(null);
     setIsFetching(true);
     setVideoProgress(null);
@@ -290,14 +295,15 @@ export default function App(): React.JSX.Element {
         kind: 'video',
         url: current.url,
         goal: current.video.goal ?? undefined,
+        detail: current.video.detail,
         refresh: true,
         onProgress: setVideoProgress,
       });
       setVideoProgress(null);
-      setOpenDocument((open) =>
-        open && open.url === current.url ? { ...open, text: loaded.text, pages: loaded.pages, video: loaded.video } : open,
-      );
       setIsFetching(false);
+      // The reader opened something else meanwhile: leave it, and its narration, alone.
+      if (generation !== documentGeneration.current) return;
+      setOpenDocument((open) => (open ? { ...open, text: loaded.text, pages: loaded.pages, video: loaded.video } : open));
       setStatus('Generating audio...');
       await player.load(loaded.text, { autoplay: false });
       setStatus('');
@@ -311,19 +317,22 @@ export default function App(): React.JSX.Element {
   const videoTurns: VideoQaTurn[] = openVideo ? (videoQaHistory[openVideo.videoId] ?? []) : [];
 
   const handleAskVideo = useCallback(
-    async (question: string) => {
-      if (!openVideo) return;
+    async (question: string): Promise<boolean> => {
+      if (!openVideo) return false;
+      const { videoId } = openVideo;
       setAskError(null);
-      setAskingVideo(true);
+      setAskingVideoId(videoId);
       try {
-        const answer = await videoQuestions.askVideo(openVideo.videoId, question, openVideo.goal);
-        const next = addVideoQaTurn(videoQa.read(), openVideo.videoId, { ...answer, question, at: Date.now() });
+        const answer = await videoQuestions.askVideo(videoId, question, openVideo.goal);
+        const next = addVideoQaTurn(videoQa.read(), videoId, { ...answer, question, at: Date.now() });
         videoQa.write(next);
         setVideoQaHistory(next);
+        return true;
       } catch (caught) {
-        setAskError(messageOf(caught));
+        setAskError({ videoId, message: messageOf(caught) });
+        return false;
       } finally {
-        setAskingVideo(false);
+        setAskingVideoId((current) => (current === videoId ? null : current));
       }
     },
     [openVideo, videoQa, videoQuestions],
@@ -355,6 +364,7 @@ export default function App(): React.JSX.Element {
   /** Shows a brief that was written in the background, from the reading list. */
   const handleOpenPaper = useCallback(
     async (brief: PaperBrief) => {
+      documentGeneration.current += 1;
       setError(null);
       setStudyPack(null);
       player.reset();
@@ -398,6 +408,7 @@ export default function App(): React.JSX.Element {
 
   const handleOpenEntry = useCallback(
     async (entry: LibraryEntry) => {
+      documentGeneration.current += 1;
       setLibraryOpen(false);
       setError(null);
       setStudyPack(null);
@@ -688,7 +699,12 @@ export default function App(): React.JSX.Element {
                     createPlayer: createVideoPlayer,
                     pauseSignal: videoPauseSignal,
                     onVideoPlay: () => player.pause(),
-                    qa: { turns: videoTurns, asking: askingVideo, error: askError, onAsk: (q) => void handleAskVideo(q) },
+                    qa: {
+                      turns: videoTurns,
+                      asking: askingVideoId === openDocument.video.videoId,
+                      error: askError?.videoId === openDocument.video.videoId ? askError.message : null,
+                      onAsk: handleAskVideo,
+                    },
                     busy: isFetching,
                     markdownCopied,
                     onReanalyze: () => void handleReanalyze(),

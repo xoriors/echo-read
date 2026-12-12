@@ -48,10 +48,15 @@ export function toAbsoluteTimes(notes: VideoNotes, chunk: VideoChunk): VideoNote
   const times = allTimes(notes);
   if (times.length === 0) return notes;
 
-  const inside = (t: number): boolean => t >= chunk.start - SLACK_SECONDS && t <= chunk.end + SLACK_SECONDS;
-  const asGiven = times.filter(inside).length;
-  const asRelative = times.filter((t) => inside(t + chunk.start)).length;
-  return asRelative > asGiven ? shifted(notes, chunk.start) : notes;
+  const near = (t: number): boolean => t >= chunk.start - SLACK_SECONDS && t <= chunk.end + SLACK_SECONDS;
+  const exact = (t: number): boolean => t >= chunk.start && t <= chunk.end;
+  // Loosely first, then strictly; a tie means a chunk start inside the slack,
+  // where times before the chunk can only be relative ones.
+  const score = (fits: (t: number) => boolean, offset: number): number => times.filter((t) => fits(t + offset)).length;
+  const loose = score(near, chunk.start) - score(near, 0);
+  const strict = score(exact, chunk.start) - score(exact, 0);
+  const relative = loose !== 0 ? loose > 0 : strict !== 0 ? strict > 0 : Math.min(...times) < chunk.start;
+  return relative ? shifted(notes, chunk.start) : notes;
 }
 
 /** Keeps only what lies inside the chunk, with sections cut at its edges. */
@@ -79,8 +84,19 @@ export function clipToChunk(notes: VideoNotes, chunk: VideoChunk): VideoNotes {
   };
 }
 
+/** Case, spacing and closing punctuation do not make a new point; `C++` and `C` stay different. */
 function normalized(text: string): string {
-  return text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  return text.toLowerCase().replace(/\s+/g, ' ').trim().replace(/[\s.,;:!?…]+$/u, '');
+}
+
+/** Scheme and host are case-blind; path and query are not. */
+function urlKey(url: string): string {
+  try {
+    const parsed = new URL(url);
+    return `${parsed.protocol}//${parsed.host.toLowerCase()}${parsed.pathname.replace(/\/$/, '')}${parsed.search}`;
+  } catch {
+    return url;
+  }
 }
 
 function uniquePoints(points: readonly VideoPoint[]): VideoPoint[] {
@@ -118,8 +134,10 @@ export function mergeSections(sections: readonly VideoSection[]): VideoSection[]
       previous.points = uniquePoints([...previous.points, ...section.points]);
     } else {
       previous.end = section.start;
+      // Points past the cut belong to the later section now, unless it has them already.
+      const moved = previous.points.filter((point) => point.t > previous.end);
       previous.points = previous.points.filter((point) => point.t <= previous.end);
-      merged.push({ ...section, points: [...section.points] });
+      merged.push({ ...section, points: uniquePoints([...section.points, ...moved]) });
     }
   }
   return merged.filter((section) => section.start < section.end);
@@ -129,7 +147,7 @@ function uniqueResources(resources: readonly VideoResource[]): VideoResource[] {
   const seen = new Set<string>();
   const kept: VideoResource[] = [];
   for (const resource of [...resources].sort((a, b) => a.t - b.t)) {
-    const key = resource.url ? resource.url.replace(/\/$/, '').toLowerCase() : normalized(resource.label);
+    const key = resource.url ? urlKey(resource.url) : normalized(resource.label);
     if (seen.has(key)) continue;
     seen.add(key);
     kept.push(resource);

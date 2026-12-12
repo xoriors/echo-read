@@ -64,7 +64,7 @@
             turns: [{ question: 'How much?', answer: '$10.', covered: true, from: 'notes', at: 1, citations: [{ t: 130, quote: 'ten dollars' }] }],
             asking: false,
             error: null,
-            onAsk: (q) => window.probe.asked.push(q),
+            onAsk: async (q) => { window.probe.asked.push(q); return true; },
           },
         });
       }

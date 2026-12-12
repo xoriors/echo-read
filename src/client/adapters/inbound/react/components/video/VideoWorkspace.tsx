@@ -15,7 +15,7 @@ export interface VideoQaProps {
   turns: readonly VideoQaTurn[];
   asking: boolean;
   error: string | null;
-  onAsk: (question: string) => void;
+  onAsk: (question: string) => Promise<boolean>;
 }
 
 interface VideoWorkspaceProps {

@@ -48,12 +48,23 @@ export function useVideoPlayer(
   const [error, setError] = useState<string | null>(null);
   const onPlayRef = useRef(onPlay);
   onPlayRef.current = onPlay;
+  /** Bumped when the video changes; a player made for an older one is thrown away. */
+  const generation = useRef(0);
+  /** Bumped by every request and by Close; only the latest request may start playback. */
+  const intent = useRef(0);
+  /** The end of a section being played, so an auto-skip inside it keeps the stop. */
+  const rangeEnd = useRef<number | null>(null);
 
   const ensure = useCallback(async (): Promise<VideoPlayer | null> => {
     if (playerRef.current) return playerRef.current;
     if (!factory || !hostRef.current) return null;
+    const made = generation.current;
     creating.current ??= factory(hostRef.current, videoId)
       .then((player) => {
+        if (made !== generation.current) {
+          player.destroy();
+          return null;
+        }
         player.onStateChange((isPlaying) => {
           setPlaying(isPlaying);
           if (isPlaying) onPlayRef.current?.();
@@ -73,8 +84,11 @@ export function useVideoPlayer(
     (seconds: number) => {
       setOpen(true);
       setError(null);
+      const request = ++intent.current;
       void ensure().then((player) => {
-        player?.seek(seconds);
+        if (!player || request !== intent.current) return;
+        rangeEnd.current = null;
+        player.seek(seconds);
         setTime(seconds);
       });
     },
@@ -85,8 +99,11 @@ export function useVideoPlayer(
     (start: number, end: number) => {
       setOpen(true);
       setError(null);
+      const request = ++intent.current;
       void ensure().then((player) => {
-        player?.playRange(start, end);
+        if (!player || request !== intent.current) return;
+        rangeEnd.current = end;
+        player.playRange(start, end);
         setTime(start);
       });
     },
@@ -94,6 +111,8 @@ export function useVideoPlayer(
   );
 
   const close = useCallback(() => {
+    // A player still being made must not start playing once it is ready.
+    intent.current += 1;
     playerRef.current?.pause();
     setOpen(false);
   }, []);
@@ -101,6 +120,9 @@ export function useVideoPlayer(
   // A new video gets a new player.
   useEffect(
     () => () => {
+      generation.current += 1;
+      intent.current += 1;
+      rangeEnd.current = null;
       playerRef.current?.destroy();
       playerRef.current = null;
       creating.current = null;
@@ -126,7 +148,15 @@ export function useVideoPlayer(
       setTime(now);
       if (autoSkip) {
         const target = skipTarget(segmentsRef.current, now);
-        if (target !== null) player.seek(target);
+        if (target === null) return;
+        const end = rangeEnd.current;
+        // Seeking would cancel a section's stop, so a skip inside one replays the rest of it.
+        if (end === null) player.seek(target);
+        else if (target < end) player.playRange(target, end);
+        else {
+          rangeEnd.current = null;
+          player.pause();
+        }
       }
     }, POLL_MS);
     return () => window.clearInterval(timer);
