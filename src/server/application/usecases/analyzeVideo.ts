@@ -110,7 +110,7 @@ export class AnalyzeVideoUseCase {
    * Single-request analyses running now, by their plain key. Auto and high
    * detail look the same at one request, so two that overlap share one call.
    */
-  private readonly wholeRuns = new Map<string, Promise<Analysed>>();
+  private readonly wholeRuns = new Map<string, Promise<VideoAnalysis>>();
 
   constructor(
     private readonly analyzer: ContentAnalyzer,
@@ -212,24 +212,43 @@ export class AnalyzeVideoUseCase {
     }
 
     const chunks = planChunks(duration, parseChapters(details?.description ?? '', duration));
-    const sponsor = this.sponsorSegments(videoId);
-    const { notes, model } =
-      chunks.length > 1
-        ? await this.analyzeLong({ ...meta, key, goal, chunks, refresh, detail: command.detail, onProgress: command.onProgress })
-        : await this.shareWhole(videoCacheKey(videoId, goal), () =>
-            this.analyzeWhole({ ...meta, goal, onProgress: command.onProgress, detail: command.detail }),
-          );
+    if (chunks.length > 1) {
+      const sponsor = this.sponsorSegments(videoId);
+      const analysed = await this.analyzeLong({ ...meta, key, goal, chunks, refresh, detail: command.detail, onProgress: command.onProgress });
+      return this.finish(meta, analysed, sponsor, key);
+    }
 
+    // One request means no detail choice was made, so the notes are shared
+    // with plain requests: a high-detail request looks for them once the
+    // length is known, and overlapping ones share one call until it is saved.
+    const plainKey = videoCacheKey(videoId, goal);
+    if (!refresh && plainKey !== key) {
+      const plain = await this.readCache(plainKey);
+      if (plain) return this.fromCache(plain);
+    }
+    return this.shareWhole(plainKey, async () => {
+      const sponsor = this.sponsorSegments(videoId);
+      const analysed = await this.analyzeWhole({ ...meta, goal, onProgress: command.onProgress, detail: command.detail });
+      return this.finish(meta, analysed, sponsor, plainKey);
+    });
+  }
+
+  /** Adds the viewers' skip marks and the real title, then saves the notes. */
+  private async finish(
+    meta: { videoId: string; videoUrl: string; duration: number | null; channel: string | null },
+    { notes, model }: Analysed,
+    sponsor: ReturnType<AnalyzeVideoUseCase['sponsorSegments']>,
+    saveKey: string,
+  ): Promise<VideoAnalysis> {
+    const { duration } = meta;
     // Viewers marked these by hand; they beat the model's guess where both exist.
     const fromViewers = await sponsor;
     const limit = duration ?? notes.segments?.reduce((end, segment) => Math.max(end, segment.end), 0) ?? 0;
     notes.segments = cleanSegments(mergeSegments(notes.segments ?? [], cleanSegments(fromViewers, limit || Infinity)), limit || Infinity);
 
-    const title = await this.titleFetcher.fetchTitle(videoUrl);
+    const title = await this.titleFetcher.fetchTitle(meta.videoUrl);
     if (title) notes.title = cleanVideoText(title) || notes.title;
     const analysis = this.analysisOf(meta, notes);
-    // One request means no detail choice was made, so the notes are shared with plain requests.
-    const saveKey = chunks.length > 1 ? key : videoCacheKey(videoId, goal);
     await this.writeCache(saveKey, analysis, model, duration);
     return analysis;
   }
@@ -251,7 +270,8 @@ export class AnalyzeVideoUseCase {
     };
   }
 
-  private async shareWhole(plainKey: string, run: () => Promise<Analysed>): Promise<Analysed> {
+  /** Runs until the notes are saved, so a request that comes later finds them in the cache. */
+  private async shareWhole(plainKey: string, run: () => Promise<VideoAnalysis>): Promise<VideoAnalysis> {
     const running = this.wholeRuns.get(plainKey);
     if (running) return running;
     const promise = run();

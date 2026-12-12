@@ -221,6 +221,54 @@ const noSponsors: SponsorSegmentSource = { async segmentsFor() { return []; } };
   check(lows > 0 && lows === fulls, `a long video keeps the two detail levels apart (${lows} low, ${fulls} full)`);
 }
 
+// ── a high request that lands while plain notes are being saved ─────────
+{
+  const analyzer = new PartAnalyzer();
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  let saving: () => void = () => undefined;
+  const saveStarted = new Promise<void>((resolve) => { saving = resolve; });
+  class SlowCache extends MemoryCache {
+    override async put(entry: SaveVideoAnalysisCommand) {
+      saving();
+      await gate;
+      return super.put(entry);
+    }
+  }
+  const useCase = new AnalyzeVideoUseCase(analyzer, new SlowCache(), titles, details(600), logger);
+  const plain = useCase.execute({ url: LINK });
+  await saveStarted;
+  const high = useCase.execute({ url: LINK, detail: 'high' });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  release();
+  await Promise.all([plain, high]);
+  check(analyzer.requests.filter((r) => r.videoUrl).length === 1, 'a high request during the save of plain notes waits for them');
+}
+
+// ── a high request whose length lookup ends after plain notes are saved ─
+{
+  const analyzer = new PartAnalyzer();
+  const cache = new MemoryCache();
+  let lookups = 0;
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const slowSecond: VideoDurationFetcher = {
+    async fetchDurationSeconds() { return 600; },
+    async fetchDetails(): Promise<VideoDetails> {
+      lookups += 1;
+      if (lookups === 2) await gate;
+      return { durationSeconds: 600, description: '', channel: 'c' };
+    },
+  };
+  const useCase = new AnalyzeVideoUseCase(analyzer, cache, titles, slowSecond, logger);
+  const plain = useCase.execute({ url: LINK });
+  const high = useCase.execute({ url: LINK, detail: 'high' });
+  await plain;
+  release();
+  const answer = await high;
+  check(analyzer.requests.filter((r) => r.videoUrl).length === 1 && answer.cached, 'and one that learns the length late finds them in the cache');
+}
+
 // ── chapters decide the cut ─────────────────────────────────────────────
 {
   const analyzer = new PartAnalyzer();
