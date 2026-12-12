@@ -3,6 +3,7 @@ import React from 'react';
 import {
   formatTimestamp,
   notesLength,
+  safeVideoResourceUrl,
   youtubeTimeLink,
   type VideoNotes,
 } from '../../../../../shared/domain/videoNotes';
@@ -52,23 +53,26 @@ export function VideoNotesView({ notes, videoId, fontSize }: VideoNotesViewProps
         <section className="space-y-2">
           <h3 className="text-xl font-semibold text-secondary">Resources</h3>
           <ul className="space-y-1">
-            {notes.resources.map((resource) => (
-              <li key={`${resource.t}-${resource.label}`}>
-                <Timestamp videoId={videoId} seconds={resource.t} withHours={withHours} />
-                {resource.url ? (
-                  <a
-                    href={resource.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-blue-400 hover:text-blue-300 hover:underline break-all"
-                  >
-                    {resource.label}
-                  </a>
-                ) : (
-                  resource.label
-                )}
-              </li>
-            ))}
+            {notes.resources.map((resource) => {
+              const url = safeVideoResourceUrl(resource.url);
+              return (
+                <li key={`${resource.t}-${resource.label}`}>
+                  <Timestamp videoId={videoId} seconds={resource.t} withHours={withHours} />
+                  {url ? (
+                    <a
+                      href={url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-blue-400 hover:text-blue-300 hover:underline break-all"
+                    >
+                      {resource.label}
+                    </a>
+                  ) : (
+                    resource.label
+                  )}
+                </li>
+              );
+            })}
           </ul>
         </section>
       )}

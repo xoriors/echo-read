@@ -302,6 +302,25 @@ check(!noHelpAnalyzer.requests[0].prompt.userPrompt.includes('The video is'), 'w
 check(noHelpResult.notes.title === 'A title from the model', 'without a youtube title the title of the model stays');
 check(noHelpResult.notes.sections[1].end === 5000, 'without a length the biggest time is the limit');
 
+// Keep useful notes when no duration is available and the provider mixes valid and invalid data.
+const mixed = fakeAnalyzer(JSON.stringify({
+  title: 'Mixed response',
+  tldr: ['usable summary', 42],
+  sections: [
+    null,
+    { start: 0, end: 100, title: 'Whole section', points: [{ t: 'bad', text: 'drop' }, { t: 60, text: 'keep' }] },
+    { start: 40, end: 35, title: 'Backward section' },
+  ],
+  resources: [
+    { t: 25, label: 'No link', url: '//example.com/book' },
+    { t: 27, label: 'Web link', url: 'https://example.com/paper' },
+  ],
+}));
+const mixedResult = await build(mixed.analyzer, TITLES, NO_DURATION).execute({ url: link });
+check(mixedResult.notes.sections.length === 1 && mixedResult.notes.sections[0].end === 100, 'mixed response keeps the full valid section');
+check(mixedResult.notes.sections[0].points.length === 1 && mixedResult.text.includes('keep'), 'the valid point survives into plain text');
+check(mixedResult.notes.resources[0].url === undefined && mixedResult.notes.resources[1].url === 'https://example.com/paper', 'only safe web URL reaches the caller');
+
 // the model writes the times as minutes and seconds, they become seconds
 const clockAnswer = JSON.stringify({
   title: 'x',

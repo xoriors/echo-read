@@ -1,4 +1,4 @@
-import { notesLength, type VideoNotes, type VideoSection } from '../../shared/domain/videoNotes';
+import { notesLength, safeVideoResourceUrl, type VideoNotes, type VideoSection } from '../../shared/domain/videoNotes';
 
 const MAX_TLDR = 3;
 
@@ -23,16 +23,20 @@ function clampTime(value: number, limit: number): number {
  * we trust the biggest time the model gave.
  */
 export function cleanVideoNotes(notes: VideoNotes, duration: number | null): VideoNotes {
-  const limit = duration ?? notesLength(notes);
+  const limit = duration !== null && Number.isFinite(duration) && duration > 0
+    ? Math.floor(duration)
+    : notesLength(notes);
 
-  // first clamp every section, then put them in order
+  // Drop unusable sections before they can truncate a valid section.
   const sections: VideoSection[] = notes.sections
+    .filter((section) => Number.isFinite(section.start) && Number.isFinite(section.end))
     .map((section) => ({
       start: clampTime(section.start, limit),
       end: clampTime(section.end, limit),
       title: cleanText(section.title),
       points: section.points.map((point) => ({ t: Math.round(point.t), text: cleanText(point.text) })),
     }))
+    .filter((section) => section.start < section.end)
     .sort((a, b) => a.start - b.start);
 
   // a section that starts before the previous one ends cuts the previous one
@@ -59,7 +63,7 @@ export function cleanVideoNotes(notes: VideoNotes, duration: number | null): Vid
     resources: notes.resources.map((resource) => ({
       t: clampTime(resource.t, limit),
       label: cleanText(resource.label),
-      url: resource.url,
+      url: safeVideoResourceUrl(resource.url),
     })),
   };
 }
