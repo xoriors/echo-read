@@ -45,42 +45,48 @@ export const VIDEO_NOTES_RESPONSE_SCHEMA = {
   required: ['title', 'tldr', 'sections', 'resources'],
 };
 
-// the answer as it can arrive, with parts missing
-interface RawNotes {
-  title?: string;
-  tldr?: string[];
-  sections?: Array<{
-    start?: string | number;
-    end?: string | number;
-    title?: string;
-    points?: Array<{ t?: string | number; text?: string }>;
-  }>;
-  resources?: Array<{ t?: string | number; label?: string; url?: string }>;
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-// reads the answer of the model, gives null when it is not json
+function asArray(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : [];
+}
+
+function asText(value: unknown): string {
+  return typeof value === 'string' ? value : '';
+}
+
+// The response schema guides the model; it does not validate its output.
+// Keep usable entries when only part of the response has the right shape.
 export function parseVideoNotes(text: string): VideoNotes | null {
-  let data: RawNotes | null;
+  let data: unknown;
   try {
-    data = JSON.parse(text) as RawNotes | null;
+    data = JSON.parse(text);
   } catch {
     return null;
   }
-  if (!data || typeof data !== 'object') return null;
+  if (!isRecord(data)) return null;
 
   return {
-    title: data.title ?? '',
-    tldr: data.tldr ?? [],
-    sections: (data.sections ?? []).map((section) => ({
+    title: asText(data.title),
+    tldr: asArray(data.tldr).filter((line): line is string => typeof line === 'string'),
+    sections: asArray(data.sections).filter(isRecord).map((section) => ({
       start: parseTimestamp(section.start),
       end: parseTimestamp(section.end),
-      title: section.title ?? '',
-      points: (section.points ?? []).map((point) => ({ t: parseTimestamp(point.t), text: point.text ?? '' })),
+      title: asText(section.title),
+      points: asArray(section.points)
+        .filter(isRecord)
+        .filter((point) => typeof point.text === 'string')
+        .map((point) => ({ t: parseTimestamp(point.t), text: asText(point.text) })),
     })),
-    resources: (data.resources ?? []).map((resource) => ({
-      t: parseTimestamp(resource.t),
-      label: resource.label ?? '',
-      url: resource.url,
-    })),
+    resources: asArray(data.resources)
+      .filter(isRecord)
+      .filter((resource) => typeof resource.label === 'string')
+      .map((resource) => ({
+        t: parseTimestamp(resource.t),
+        label: asText(resource.label),
+        url: typeof resource.url === 'string' ? resource.url : undefined,
+      })),
   };
 }

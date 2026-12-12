@@ -61,18 +61,36 @@ export function youtubeTimeLink(videoId: string, seconds: number): string {
   return `https://www.youtube.com/watch?v=${videoId}&t=${Math.floor(seconds)}s`;
 }
 
-// the biggest time in the notes, close to the length of the video
+/** Model-provided resources are links only when they have an explicit web URL. */
+export function safeVideoResourceUrl(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const url = value.trim();
+  if (!/^https?:\/\/[^/\\]/i.test(url) || /[\u0000-\u0020\u007f\\]/.test(url)) return undefined;
+  try {
+    const parsed = new URL(url);
+    if ((parsed.protocol === 'https:' || parsed.protocol === 'http:') && parsed.hostname) return parsed.href;
+  } catch {
+    // Invalid model output is shown as plain text rather than linked.
+  }
+  return undefined;
+}
+
+// the biggest finite time in the notes, close to the length of the video
 export function notesLength(notes: VideoNotes): number {
   let biggest = 0;
+  const consider = (value: number): void => {
+    if (Number.isFinite(value)) biggest = Math.max(biggest, value);
+  };
 
   for (const section of notes.sections) {
-    biggest = Math.max(biggest, section.start, section.end);
+    consider(section.start);
+    consider(section.end);
     for (const point of section.points) {
-      biggest = Math.max(biggest, point.t);
+      consider(point.t);
     }
   }
   for (const resource of notes.resources) {
-    biggest = Math.max(biggest, resource.t);
+    consider(resource.t);
   }
 
   return biggest;

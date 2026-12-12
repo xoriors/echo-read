@@ -9,5 +9,6 @@ export function parseIsoDuration(text: string): number | null {
   const [, days, hours, minutes, seconds] = match;
   if (!days && !hours && !minutes && !seconds) return null;
 
-  return Number(days ?? 0) * 86400 + Number(hours ?? 0) * 3600 + Number(minutes ?? 0) * 60 + Number(seconds ?? 0);
+  const duration = Number(days ?? 0) * 86400 + Number(hours ?? 0) * 3600 + Number(minutes ?? 0) * 60 + Number(seconds ?? 0);
+  return Number.isSafeInteger(duration) && duration > 0 ? duration : null;
 }

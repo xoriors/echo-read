@@ -45,6 +45,21 @@ check(partial?.sections.length === 0 && partial?.tldr.length === 0, 'missing lis
 check(parseVideoNotes('this is not json') === null, 'text that is not json gives null');
 check(parseVideoNotes('null') === null, 'null gives null');
 
+// Mixed provider output must not turn a usable response into an application error.
+const malformed = parseVideoNotes(JSON.stringify({
+  title: 99,
+  tldr: ['usable', false, null],
+  sections: [null, 3, { start: 0, end: 15, title: null, points: [null, { t: 4, text: 9 }, { t: 5, text: 'keep' }] }],
+  resources: [null, { t: 6, label: 'reference', url: {} }, { t: 7, label: [] }],
+}));
+check(malformed?.title === '' && malformed?.tldr.join() === 'usable', 'malformed text is ignored');
+check(malformed?.sections.length === 1 && malformed?.sections[0].points[0].text === 'keep', 'only usable section and point entries are read');
+check(malformed?.sections[0].points.length === 1, 'non-text points are skipped');
+check(malformed?.resources.length === 1 && malformed?.resources[0].url === undefined, 'resource labels survive malformed URLs');
+check(parseVideoNotes('[]') === null, 'a root array is not a notes response');
+const badLists = parseVideoNotes('{"tldr":"text","sections":{},"resources":true}');
+check(badLists?.tldr.length === 0 && badLists.sections.length === 0 && badLists.resources.length === 0, 'non-array lists are treated as absent');
+
 // the schema asks for what we read
 check(VIDEO_NOTES_RESPONSE_SCHEMA.required.includes('sections'), 'the schema needs the sections');
 check(VIDEO_NOTES_RESPONSE_SCHEMA.properties.sections.items.properties.start.type === 'string', 'the times are asked as text');

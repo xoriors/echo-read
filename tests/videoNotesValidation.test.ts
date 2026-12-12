@@ -110,9 +110,36 @@ check(text.tldr.length === 3 && text.tldr[1] === 'two', 'empty bullets are dropp
 check(text.sections[0].title === 'Intro', 'a [t=...] mark is removed');
 check(text.sections[0].points[0].text === 'a bold point', 'the asterisks are removed from a point');
 
-// times that are not numbers become 0
-const broken = cleanVideoNotes(notesWith({ sections: [{ start: NaN, end: 20, title: 'x', points: [] }] }), 20);
-check(broken.sections[0].start === 0, 'a time that is not a number becomes 0');
+// A bad timestamp must not poison the unknown-duration fallback or clip a valid section.
+const mixedTimes = notesWith({
+  sections: [
+    { start: NaN, end: 20, title: 'invalid start', points: [] },
+    { start: 0, end: 100, title: 'keep whole', points: [{ t: 60, text: 'keep' }, { t: NaN, text: 'bad' }] },
+    { start: 25, end: 25, title: 'empty', points: [] },
+    { start: 40, end: 30, title: 'backwards', points: [] },
+    { start: 50, end: Infinity, title: 'invalid end', points: [] },
+  ],
+  resources: [{ t: 120, label: 'finite' }, { t: Infinity, label: 'bad' }],
+});
+for (const duration of [null, 0, NaN]) {
+  const clean = cleanVideoNotes(mixedTimes, duration);
+  check(clean.sections.length === 1 && clean.sections[0].end === 100, `invalid ranges do not truncate valid notes (duration ${duration})`);
+  check(clean.sections[0].points.length === 1 && clean.sections[0].points[0].t === 60, 'valid points survive the fallback');
+  check(clean.resources[0].t === 120 && clean.resources[1].t === 0, 'fallback resource timestamps are finite');
+}
+
+const links = cleanVideoNotes(notesWith({
+  resources: [
+    { t: 1, label: 'absolute HTTPS', url: 'https://example.com/book' },
+    { t: 2, label: 'absolute HTTP', url: 'http://example.com/paper' },
+    { t: 3, label: 'scheme-relative', url: '//example.com/paper' },
+    { t: 4, label: 'relative', url: '/paper' },
+    { t: 5, label: 'malformed', url: 'https:///paper' },
+    { t: 6, label: 'other scheme', url: 'file:///paper' },
+  ],
+}), null);
+check(links.resources[0].url === 'https://example.com/book' && links.resources[1].url === 'http://example.com/paper', 'absolute web URLs are kept');
+check(links.resources.slice(2).every((resource) => resource.url === undefined), 'invalid resource URLs become plain labels');
 
 console.log(failures.length === 0 ? '\nDONE all passed' : `\nDONE ${failures.length} failed`);
 process.exit(failures.length === 0 ? 0 : 1);
