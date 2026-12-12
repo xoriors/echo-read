@@ -186,6 +186,25 @@ const noSponsors: SponsorSegmentSource = { async segmentsFor() { return []; } };
   check(analyzer.requests.filter((r) => r.videoUrl).every((r) => r.videoDetail === undefined), 'high detail sends parts at full resolution');
 }
 
+// ── high detail on a short video shares the plain notes ─────────────────
+{
+  const analyzer = new PartAnalyzer();
+  const cache = new MemoryCache();
+  const useCase = new AnalyzeVideoUseCase(analyzer, cache, titles, details(600), logger);
+  await useCase.execute({ url: LINK });
+  const asked = analyzer.requests.length;
+  const high = await useCase.execute({ url: LINK, detail: 'high' });
+  check(analyzer.requests.length === asked && high.cached, 'a short video asked for at high detail reuses the plain notes');
+
+  const highFirst = new PartAnalyzer();
+  const cacheFirst = new MemoryCache();
+  const first = new AnalyzeVideoUseCase(highFirst, cacheFirst, titles, details(600), logger);
+  await first.execute({ url: LINK, detail: 'high' });
+  const before = highFirst.requests.length;
+  const plain = await first.execute({ url: LINK });
+  check(highFirst.requests.length === before && plain.cached, 'and plain requests reuse notes first made at high detail');
+}
+
 // ── chapters decide the cut ─────────────────────────────────────────────
 {
   const analyzer = new PartAnalyzer();

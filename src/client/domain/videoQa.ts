@@ -36,3 +36,12 @@ export function addVideoQaTurn(history: VideoQaHistory, videoId: string, turn: V
   const ids = Object.keys(next).sort((a, b) => lastAsked(b) - lastAsked(a));
   return Object.fromEntries(ids.slice(0, VIDEO_QA_LIMIT).map((id) => [id, next[id]]));
 }
+
+/**
+ * Questions still waiting for an answer, counted per video, so a reply for
+ * one video never ends the wait shown on another, or on a later question.
+ */
+export function countPendingAsk(pending: Readonly<Record<string, number>>, videoId: string, by: 1 | -1): Record<string, number> {
+  const { [videoId]: count = 0, ...rest } = pending;
+  return count + by > 0 ? { ...rest, [videoId]: count + by } : rest;
+}

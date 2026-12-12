@@ -71,6 +71,17 @@ check(fixed.sections[0].start === 1800 && fixed.sections[0].points[0].t === 1810
 check(fixed.segments?.[0].start === 1800, 'segments are moved too');
 check(toAbsoluteTimes(part(0, 600), { start: 0, end: 1800 }).sections[0].start === 0, 'the first chunk is never moved');
 
+// A chunk that starts inside the slack: both readings fit loosely.
+const early = { start: 60, end: 1860 };
+const relativeEarly = toAbsoluteTimes(part(0, 1800), early);
+check(relativeEarly.sections[0].start === 60 && relativeEarly.sections[0].points[0].t === 70, 'relative times near the start are moved by the exact bounds');
+const absoluteEarly = toAbsoluteTimes(
+  { title: 'T', tldr: [], sections: [{ start: 50, end: 1860, title: 'S', points: [{ t: 70, text: 'p' }] }], resources: [] },
+  early,
+);
+check(absoluteEarly.sections[0].start === 50 && absoluteEarly.sections[0].points[0].t === 70, 'a true tie keeps absolute times where they are');
+check(clipToChunk(absoluteEarly, early).sections[0].points[0]?.t === 70, 'and clipping keeps the point');
+
 const clipped = clipToChunk(part(1700, 2000), chunk);
 check(clipped.sections[0].start === 1800 && clipped.sections[0].points.length === 0, 'a section is cut at the chunk edge');
 

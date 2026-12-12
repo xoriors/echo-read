@@ -11,7 +11,7 @@ import type { VideoProgress } from '../../../../shared/domain/videoJobs';
 import { videoNotesToMarkdown } from '../../../../shared/domain/videoNotesMarkdown';
 import type { VideoQaTurn } from '../../../../shared/domain/videoQa';
 import type { OpenVideo } from '../../../domain/videoDocument';
-import { addVideoQaTurn } from '../../../domain/videoQa';
+import { addVideoQaTurn, countPendingAsk } from '../../../domain/videoQa';
 import { VideoWorkspace } from './components/video/VideoWorkspace';
 import type { LoadContentCommand } from '../../../application/usecases/loadContent';
 import type { LibraryEntry } from '../../../domain/library';
@@ -141,8 +141,9 @@ export default function App(): React.JSX.Element {
   const [videoProgress, setVideoProgress] = useState<VideoProgress | null>(null);
   const [videoQaHistory, setVideoQaHistory] = useState(() => videoQa.read());
   /** The video a question is on its way for, and the last failed question's video and message. */
-  const [askingVideoId, setAskingVideoId] = useState<string | null>(null);
-  const [askError, setAskError] = useState<{ videoId: string; message: string } | null>(null);
+  /** Questions still waiting for an answer, and the last failure, per video. */
+  const [askingByVideo, setAskingByVideo] = useState<Record<string, number>>({});
+  const [askErrors, setAskErrors] = useState<Record<string, string>>({});
   /** Bumped whenever another document opens, so a re-analysis still running knows it is stale. */
   const documentGeneration = useRef(0);
   const [markdownCopied, setMarkdownCopied] = useState(false);
@@ -320,8 +321,9 @@ export default function App(): React.JSX.Element {
     async (question: string): Promise<boolean> => {
       if (!openVideo) return false;
       const { videoId } = openVideo;
-      setAskError(null);
-      setAskingVideoId(videoId);
+      const pending = (by: 1 | -1) => setAskingByVideo((current) => countPendingAsk(current, videoId, by));
+      setAskErrors(({ [videoId]: _old, ...rest }) => rest);
+      pending(1);
       try {
         const answer = await videoQuestions.askVideo(videoId, question, openVideo.goal);
         const next = addVideoQaTurn(videoQa.read(), videoId, { ...answer, question, at: Date.now() });
@@ -329,10 +331,10 @@ export default function App(): React.JSX.Element {
         setVideoQaHistory(next);
         return true;
       } catch (caught) {
-        setAskError({ videoId, message: messageOf(caught) });
+        setAskErrors((errors) => ({ ...errors, [videoId]: messageOf(caught) }));
         return false;
       } finally {
-        setAskingVideoId((current) => (current === videoId ? null : current));
+        pending(-1);
       }
     },
     [openVideo, videoQa, videoQuestions],
@@ -701,8 +703,8 @@ export default function App(): React.JSX.Element {
                     onVideoPlay: () => player.pause(),
                     qa: {
                       turns: videoTurns,
-                      asking: askingVideoId === openDocument.video.videoId,
-                      error: askError?.videoId === openDocument.video.videoId ? askError.message : null,
+                      asking: (askingByVideo[openDocument.video.videoId] ?? 0) > 0,
+                      error: askErrors[openDocument.video.videoId] ?? null,
                       onAsk: handleAskVideo,
                     },
                     busy: isFetching,

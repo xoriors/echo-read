@@ -50,12 +50,12 @@ export function toAbsoluteTimes(notes: VideoNotes, chunk: VideoChunk): VideoNote
 
   const near = (t: number): boolean => t >= chunk.start - SLACK_SECONDS && t <= chunk.end + SLACK_SECONDS;
   const exact = (t: number): boolean => t >= chunk.start && t <= chunk.end;
-  // Loosely first, then strictly; a tie means a chunk start inside the slack,
-  // where times before the chunk can only be relative ones.
+  // Loosely first, then strictly. A tie on both is read as asked: from the
+  // start of the whole video, so times that are already right never move.
   const score = (fits: (t: number) => boolean, offset: number): number => times.filter((t) => fits(t + offset)).length;
   const loose = score(near, chunk.start) - score(near, 0);
   const strict = score(exact, chunk.start) - score(exact, 0);
-  const relative = loose !== 0 ? loose > 0 : strict !== 0 ? strict > 0 : Math.min(...times) < chunk.start;
+  const relative = loose !== 0 ? loose > 0 : strict > 0;
   return relative ? shifted(notes, chunk.start) : notes;
 }
 

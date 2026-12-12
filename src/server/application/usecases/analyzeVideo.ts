@@ -120,8 +120,18 @@ export class AnalyzeVideoUseCase {
     const { url, refresh = false } = command;
     const { videoId, videoUrl } = videoIdOf(url);
     const goal = normalizeGoal(command.goal);
-    const key = videoCacheKey(videoId, goal, command.detail);
-    const cached = await this.readCache(key);
+    let key = videoCacheKey(videoId, goal, command.detail);
+    let cached = await this.readCache(key);
+    if (!cached && command.detail === 'high') {
+      // High detail only changes how the parts of a long video are looked at;
+      // a video short enough for one request has the same notes either way.
+      const plainKey = videoCacheKey(videoId, goal);
+      const plain = await this.readCache(plainKey);
+      if (plain?.durationSeconds != null && planChunks(plain.durationSeconds).length === 1) {
+        key = plainKey;
+        cached = plain;
+      }
+    }
     if (!refresh && cached) {
       this.logger.info('Video analysis served from cache', { videoId, analyzedAt: cached.createdAt });
       if (cached.durationSeconds !== null) return this.fromCache(cached);
@@ -211,7 +221,9 @@ export class AnalyzeVideoUseCase {
     const title = await this.titleFetcher.fetchTitle(videoUrl);
     if (title) notes.title = cleanVideoText(title) || notes.title;
     const analysis = this.analysisOf(meta, notes);
-    await this.writeCache(key, analysis, model, duration);
+    // One request means no detail choice was made, so the notes are shared with plain requests.
+    const saveKey = chunks.length > 1 ? key : videoCacheKey(videoId, goal);
+    await this.writeCache(saveKey, analysis, model, duration);
     return analysis;
   }
 
