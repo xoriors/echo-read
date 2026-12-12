@@ -24,6 +24,7 @@ import { migrate } from '../adapters/outbound/sqlite/migrations';
 import { SqliteDatabaseProvider } from '../adapters/outbound/sqlite/sqliteDatabase';
 import { SqliteStudyRepository } from '../adapters/outbound/sqlite/sqliteStudyRepository';
 import { SqliteVideoAnalysisCache } from '../adapters/outbound/sqlite/sqliteVideoAnalysisCache';
+import { YoutubeDurationFetcher } from '../adapters/outbound/youtube/youtubeDurationFetcher';
 import type { Logger } from '../application/ports/logger';
 import { AskPaperUseCase } from '../application/usecases/askPaper';
 import { BriefPaperUseCase } from '../application/usecases/briefPaper';
@@ -144,7 +145,13 @@ export function createServerContainer(config: ServerConfig): ServerContainer {
     database,
     useCases: {
       readArticle: new ReadArticleUseCase(articleFetcher, readingAnalyzer, logger),
-      analyzeVideo: new AnalyzeVideoUseCase(readingAnalyzer, videoAnalysisCache, new YoutubeTitleFetcher(logger), logger),
+      analyzeVideo: new AnalyzeVideoUseCase(
+        readingAnalyzer,
+        videoAnalysisCache,
+        new YoutubeTitleFetcher(logger),
+        new YoutubeDurationFetcher(config.youtubeApiKey, logger),
+        logger,
+      ),
       summarizeText: new SummarizeTextUseCase(readingAnalyzer),
       readPdf: new ReadPdfUseCase(readingAnalyzer),
       briefPaper,

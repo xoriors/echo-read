@@ -31,15 +31,16 @@ application. Nothing in `domain/` or `application/` imports React, Express,
 src/
 ├── shared/                     Vocabulary both sides speak
 │   ├── domain/                 ReadMode, SourceKind, PdfSelection,
-│   │                           GroundingSource, voices, error types
+│   │                           GroundingSource, VideoNotes, voices, error types
 │   └── contracts/api.ts        Route paths and request/response payloads
 │
 ├── server/
 │   ├── domain/                 ContentDocument, RawArticle, prompts,
-│   │                           video-analysis parsing
+│   │                           video notes (schema, time checks)
 │   ├── application/
 │   │   ├── ports/              ArticleFetcher, ContentAnalyzer,
-│   │   │                       SpeechSynthesizer, VideoTitleFetcher, Logger
+│   │   │                       SpeechSynthesizer, VideoTitleFetcher,
+│   │   │                       VideoDurationFetcher, Logger
 │   │   └── usecases/           ReadArticle, AnalyzeVideo, SummarizeText,
 │   │                           ReadPdf, SpeakText
 │   ├── adapters/
@@ -48,7 +49,7 @@ src/
 │   │   └── outbound/           article/  jina, http, browserless, fallback
 │   │                           gemini/   analyzer, synthesizer, error mapper
 │   │                           logging/  console logger
-|   |                           youtube/ video title from oEmbed
+|   |                           youtube/ video title (oEmbed) and length
 │   ├── config/                 environment + composition root
 │   └── main.ts                 process entry point
 │

@@ -27,6 +27,8 @@ const ANALYSIS: VideoAnalysis = {
   text: '**Summary:** a short talk about caching.',
   sources: [{ title: 'Some page', uri: `https://example.com/page` }],
   videoSource: { title: 'The video', uri: `https://www.youtube.com/watch?v=${VIDEO_ID}` },
+  notes: { title: 'The video', tldr: ['a short talk'], sections: [], resources: [] },
+  videoId: VIDEO_ID,
 };
 
 check((await cache.get(VIDEO_ID, 1)) === null, 'an empty cache misses');

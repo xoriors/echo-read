@@ -1,4 +1,5 @@
 import { dedupeSources, type GroundingSource } from '../../shared/domain/groundingSource';
+import type { VideoNotes } from '../../shared/domain/videoNotes';
 
 /**
  * A piece of readable content plus the citations that back it.
@@ -12,6 +13,9 @@ export interface ContentDocument {
 /** A content document that is specifically the analysis of one video. */
 export interface VideoAnalysis extends ContentDocument {
   videoSource: GroundingSource;
+  /** The notes with their times. `text` is the same notes as plain text. */
+  notes: VideoNotes;
+  videoId: string;
 }
 
 export function contentDocument(text: string, sources: readonly GroundingSource[] = []): ContentDocument {

@@ -1,12 +1,16 @@
 import { ContentUnavailableError, UpstreamError, ValidationError } from '../../../shared/domain/errors';
+import { groundingSourceOf } from '../../../shared/domain/groundingSource';
+import { notesToPlainText } from '../../../shared/domain/videoNotesText';
 import type { VideoAnalysis } from '../../domain/contentDocument';
-import { isRefusal, VIDEO_PROMPT_VERSION, videoContentPrompt } from '../../domain/prompts';
-import { parseVideoAnalysis } from '../../domain/videoAnalysisParser';
+import { VIDEO_PROMPT_VERSION, videoContentPrompt } from '../../domain/prompts';
+import { VIDEO_NOTES_RESPONSE_SCHEMA, parseVideoNotes } from '../../domain/videoNotesSchema';
+import { cleanVideoNotes } from '../../domain/videoNotesValidation';
 import { normalizeYoutubeUrl } from '../../domain/youtubeUrl';
 import { youtubeVideoId } from '../../domain/youtubeVideoId';
 import type { ContentAnalyzer } from '../ports/contentAnalyzer';
 import type { Logger } from '../ports/logger';
 import type { VideoAnalysisCache } from '../ports/videoAnalysisCache';
+import type { VideoDurationFetcher } from '../ports/videoDurationFetcher';
 import type { VideoTitleFetcher } from '../ports/videoTitleFetcher';
 
 const UNAVAILABLE_MESSAGE =
@@ -22,10 +26,10 @@ export interface AnalyzeVideoCommand {
 const UNKNOWN_MODEL = 'unknown';
 
 /**
- * Writes notes from a YouTube video. The model gets the video itself, not
- * what the web says about it. A video that was already analysed with the
- * current prompt is served from the cache instead, so it costs neither time
- * nor video quota again.
+ * Writes notes with times from a YouTube video. The model gets the video
+ * itself, not what the web says about it. A video that was already analysed
+ * with the current prompt is served from the cache instead, so it costs
+ * neither time nor video quota again.
  */
 export class AnalyzeVideoUseCase {
   /**
@@ -38,6 +42,7 @@ export class AnalyzeVideoUseCase {
     private readonly analyzer: ContentAnalyzer,
     private readonly cache: VideoAnalysisCache,
     private readonly titleFetcher: VideoTitleFetcher,
+    private readonly durationFetcher: VideoDurationFetcher,
     private readonly logger: Logger,
   ) {}
 
@@ -48,7 +53,8 @@ export class AnalyzeVideoUseCase {
     const videoUrl = normalizeYoutubeUrl(url);
     const videoId = youtubeVideoId(videoUrl);
     if (videoId === null) {
-      return (await this.analyze(videoUrl)).analysis;
+      // the notes link to moments of the video, so they need its id
+      throw new ValidationError('This is not a link to a YouTube video');
     }
     if (!refresh) {
       const cached = await this.readCache(videoId);
@@ -74,19 +80,26 @@ export class AnalyzeVideoUseCase {
 
   /** Analyses a video and keeps the result for next time. */
   private async analyzeAndSave(videoUrl: string, videoId: string): Promise<VideoAnalysis> {
-    const fresh = await this.analyze(videoUrl);
-    await this.writeCache(videoId, fresh.analysis, fresh.model);
+    const fresh = await this.analyze(videoUrl, videoId);
+    await this.writeCache(videoId, fresh.analysis, fresh.model, fresh.duration);
     return fresh.analysis;
   }
 
   /** Shows the model the video, and turns its notes into an analysis. */
-  private async analyze(videoUrl: string): Promise<{ analysis: VideoAnalysis; model: string }> {
+  private async analyze(
+    videoUrl: string,
+    videoId: string,
+  ): Promise<{ analysis: VideoAnalysis; model: string; duration: number | null }> {
+    // the real length of the video, the model is told it and the times are checked against it
+    const duration = await this.durationFetcher.fetchDurationSeconds(videoId);
+
     let text: string;
     let model: string | undefined;
     try {
       ({ text, model } = await this.analyzer.analyze({
-        prompt: videoContentPrompt(),
+        prompt: videoContentPrompt(duration),
         videoUrl,
+        responseSchema: VIDEO_NOTES_RESPONSE_SCHEMA,
       }));
     } catch (error) {
       // Gemini answers 403 when it cannot open the video, for example a private one.
@@ -96,19 +109,30 @@ export class AnalyzeVideoUseCase {
       throw error;
     }
 
-    if (!text.trim() || isRefusal(text)) {
+    const answer = parseVideoNotes(text);
+    if (!answer) {
       throw new ContentUnavailableError(UNAVAILABLE_MESSAGE);
     }
 
-    const { analysis, videoSource } = parseVideoAnalysis(text, videoUrl);
+    const notes = cleanVideoNotes(answer, duration);
+    if (notes.sections.length === 0 && notes.tldr.length === 0) {
+      throw new ContentUnavailableError(UNAVAILABLE_MESSAGE);
+    }
 
     // The title comes from YouTube; the model does not know it.
     const title = await this.titleFetcher.fetchTitle(videoUrl);
     if (title) {
-      videoSource.title = title;
+      notes.title = title;
     }
 
-    return { analysis: { text: analysis, sources: [], videoSource }, model: model ?? UNKNOWN_MODEL };
+    const analysis: VideoAnalysis = {
+      text: notesToPlainText(notes),
+      sources: [],
+      videoSource: groundingSourceOf(videoUrl, notes.title),
+      notes,
+      videoId,
+    };
+    return { analysis, model: model ?? UNKNOWN_MODEL, duration };
   }
 
   /**
@@ -134,13 +158,18 @@ export class AnalyzeVideoUseCase {
   }
 
   /** Saves a fresh analysis. Failing to save only loses the cache, not the answer. */
-  private async writeCache(videoId: string, analysis: VideoAnalysis, model: string): Promise<void> {
+  private async writeCache(
+    videoId: string,
+    analysis: VideoAnalysis,
+    model: string,
+    duration: number | null,
+  ): Promise<void> {
     try {
       await this.cache.put({
         videoId,
         promptVersion: VIDEO_PROMPT_VERSION,
         model,
-        durationSeconds: null,
+        durationSeconds: duration,
         analysis,
       });
     } catch (error) {

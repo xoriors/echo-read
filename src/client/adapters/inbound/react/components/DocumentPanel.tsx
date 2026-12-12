@@ -3,14 +3,18 @@ import React, { type RefObject } from 'react';
 import type { SourceKind } from '../../../../../shared/domain/contentSource';
 import type { GroundingSource } from '../../../../../shared/domain/groundingSource';
 import type { ReadMode } from '../../../../../shared/domain/readMode';
+import type { VideoNotes } from '../../../../../shared/domain/videoNotes';
 import { ToolbarButton } from './controls';
 import { HighlightedText } from './HighlightedText';
 import { BookmarkIcon, DownloadIcon, LinkIcon } from './icons';
+import { VideoNotesView } from './VideoNotesView';
 
 interface DocumentPanelProps {
   text: string;
   sources: GroundingSource[];
   videoSource: GroundingSource | null;
+  notes: VideoNotes | null;
+  videoId: string | null;
   kind: SourceKind;
   readMode: ReadMode;
   progress: number;
@@ -31,6 +35,8 @@ export function DocumentPanel({
   text,
   sources,
   videoSource,
+  notes,
+  videoId,
   kind,
   readMode,
   progress,
@@ -45,6 +51,9 @@ export function DocumentPanel({
   onDownload,
   onSeekToCharacter,
 }: DocumentPanelProps): React.JSX.Element {
+  // a video with notes shows the notes with links, anything else shows the text
+  const showNotes = notes !== null && videoId !== null;
+
   return (
     <div className="bg-surface p-6 sm:p-8 rounded-2xl shadow-2xl mb-8">
       {videoSource && (
@@ -75,17 +84,21 @@ export function DocumentPanel({
       </div>
 
       {/* `title` is hover-only, so touch users need the hint on the page. */}
-      {tapToSeek && <p className="text-sm text-subtle mb-3">Tap any word to play from there.</p>}
+      {tapToSeek && !showNotes && <p className="text-sm text-subtle mb-3">Tap any word to play from there.</p>}
 
-      <HighlightedText
-        ref={textRef}
-        text={text}
-        progress={progress}
-        highlight={highlight}
-        fontSize={fontSize}
-        tapToSeek={tapToSeek}
-        onSeekToCharacter={onSeekToCharacter}
-      />
+      {showNotes ? (
+        <VideoNotesView notes={notes} videoId={videoId} fontSize={fontSize} />
+      ) : (
+        <HighlightedText
+          ref={textRef}
+          text={text}
+          progress={progress}
+          highlight={highlight}
+          fontSize={fontSize}
+          tapToSeek={tapToSeek}
+          onSeekToCharacter={onSeekToCharacter}
+        />
+      )}
 
       {sources.length > 0 && (
         <div className="mt-6">

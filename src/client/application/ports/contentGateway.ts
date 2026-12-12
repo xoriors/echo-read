@@ -3,12 +3,16 @@ import type { GroundingSource } from '../../../shared/domain/groundingSource';
 import type { DocumentPage } from '../../../shared/domain/page';
 import type { PaperBrief } from '../../../shared/domain/paperBrief';
 import type { ReadMode, SummaryMode } from '../../../shared/domain/readMode';
+import type { VideoNotes } from '../../../shared/domain/videoNotes';
 
 export interface RetrievedContent {
   text: string;
   sources: GroundingSource[];
   /** Only set when the content came from analysing a video. */
   videoSource?: GroundingSource | null;
+  /** Only set for a video: the notes with their times, and the video they are about. */
+  notes?: VideoNotes | null;
+  videoId?: string | null;
   /** Set when the text arrived already split into pages. */
   pages?: DocumentPage[];
   /** Set when the source was a research paper. */
