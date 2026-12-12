@@ -31,6 +31,8 @@ import { ApiClient, CONTENT_RETRY_POLICY } from './apiClient';
 const POLL_MS = 2_000;
 /** A job not done after this is given up on; a 3 h video takes a few minutes. */
 const MAX_POLL_MS = 30 * 60_000;
+/** A pause before a failed job is started again, so a passing outage can clear. */
+const VIDEO_JOB_RETRY_DELAY_MS = 5_000;
 
 function videoOf(response: VideoAnalysisResponse, goal: string | null, detail: VideoDetailChoice): RetrievedContent {
   return {
@@ -74,13 +76,15 @@ export class HttpContentGateway implements ContentGateway, VideoQuestionGateway 
    * Starts an analysis job and polls it, reporting each finished part of a
    * long video. A job that failed on the server's side is started once more,
    * as a plain request answered with a 5xx would have been retried; finished
-   * parts of a long video are cached, so the retry only redoes what failed.
+   * parts of a long video are cached, so the retry only redoes what failed
+   * (except for Re-analyze, which skips saved parts by design).
    */
   async analyzeVideo(url: string, options: AnalyzeVideoOptions = {}): Promise<RetrievedContent> {
     try {
       return await this.runVideoJob(url, options);
     } catch (error) {
       if (!(error instanceof UpstreamError) || error.status < 500) throw error;
+      await this.sleep(VIDEO_JOB_RETRY_DELAY_MS);
       return this.runVideoJob(url, options);
     }
   }

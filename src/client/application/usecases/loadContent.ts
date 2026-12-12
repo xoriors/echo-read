@@ -36,6 +36,8 @@ export type LoadContentCommand =
       detail?: VideoDetailChoice;
       refresh?: boolean;
       onProgress?: (progress: VideoProgress) => void;
+      /** False once the reader has moved on; status updates then stop. */
+      isCurrent?: () => boolean;
     }
   | { kind: 'pdf'; source: PdfSource; readMode: ReadMode; selection: PdfSelection }
   | { kind: 'paper'; input: string };
@@ -163,6 +165,7 @@ export class LoadContentUseCase {
           detail: command.detail,
           refresh: command.refresh,
           onProgress: (progress) => {
+            if (command.isCurrent?.() === false) return;
             this.status.publish(describeVideoProgress(progress));
             command.onProgress?.(progress);
           },

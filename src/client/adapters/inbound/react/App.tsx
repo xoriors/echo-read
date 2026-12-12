@@ -119,6 +119,8 @@ export default function App(): React.JSX.Element {
   const [openDocument, setOpenDocument] = useState<OpenDocument | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isFetching, setIsFetching] = useState(false);
+  /** Bumped by every load that shows the busy state; only the latest may end it. */
+  const fetchOwner = useRef(0);
   const [isLibraryOpen, setLibraryOpen] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
   const [studyPack, setStudyPack] = useState<StudyPackResponse | null>(null);
@@ -213,6 +215,7 @@ export default function App(): React.JSX.Element {
     holdPaper(null, false);
     documentGeneration.current += 1;
     player.reset();
+    fetchOwner.current += 1;
     setIsFetching(true);
     setVideoProgress(null);
 
@@ -288,6 +291,13 @@ export default function App(): React.JSX.Element {
     const current = openDocument;
     if (!current?.video || !current.url) return;
     const generation = documentGeneration.current;
+    const owner = ++fetchOwner.current;
+    // The reader may open something else meanwhile: then this run must leave
+    // its progress, status, error and narration alone.
+    const isCurrent = () => generation === documentGeneration.current;
+    const done = () => {
+      if (owner === fetchOwner.current) setIsFetching(false);
+    };
     setError(null);
     setIsFetching(true);
     setVideoProgress(null);
@@ -298,21 +308,26 @@ export default function App(): React.JSX.Element {
         goal: current.video.goal ?? undefined,
         detail: current.video.detail,
         refresh: true,
-        onProgress: setVideoProgress,
+        isCurrent,
+        onProgress: (progress) => {
+          if (isCurrent()) setVideoProgress(progress);
+        },
       });
+      done();
+      if (!isCurrent()) return;
       setVideoProgress(null);
-      setIsFetching(false);
-      // The reader opened something else meanwhile: leave it, and its narration, alone.
-      if (generation !== documentGeneration.current) return;
       setOpenDocument((open) => (open ? { ...open, text: loaded.text, pages: loaded.pages, video: loaded.video } : open));
       setStatus('Generating audio...');
       await player.load(loaded.text, { autoplay: false });
       setStatus('');
     } catch (caught) {
+      done();
+      if (!isCurrent()) return;
       setVideoProgress(null);
-      fail(messageOf(caught));
+      setError(messageOf(caught));
+      setStatus('');
     }
-  }, [fail, loadContent, openDocument, player, setStatus]);
+  }, [loadContent, openDocument, player, setStatus]);
 
   const openVideo = openDocument?.video ?? null;
   const videoTurns: VideoQaTurn[] = openVideo ? (videoQaHistory[openVideo.videoId] ?? []) : [];
