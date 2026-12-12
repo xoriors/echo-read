@@ -1,0 +1,102 @@
+// notes made from a video, every time is in seconds from the start
+
+export interface VideoPoint {
+  t: number;
+  text: string;
+}
+
+export interface VideoSection {
+  start: number;
+  end: number;
+  title: string;
+  points: VideoPoint[];
+}
+
+export interface VideoResource {
+  t: number;
+  label: string;
+  url?: string;
+}
+
+export interface VideoNotes {
+  title: string;
+  // three bullets at most
+  tldr: string[];
+  sections: VideoSection[];
+  // tools, books, papers or links the video mentions
+  resources: VideoResource[];
+}
+
+// 742 seconds becomes 12:22, or 0:12:22 when the video is an hour or longer
+export function formatTimestamp(seconds: number, withHours: boolean): string {
+  const total = Math.max(0, Math.floor(seconds));
+  const secondsPart = String(total % 60).padStart(2, '0');
+
+  if (withHours) {
+    const hours = Math.floor(total / 3600);
+    const minutes = String(Math.floor((total % 3600) / 60)).padStart(2, '0');
+    return `${hours}:${minutes}:${secondsPart}`;
+  }
+
+  return `${Math.floor(total / 60)}:${secondsPart}`;
+}
+
+// reads 12:22 or 1:02:15 as seconds, a plain number is taken as seconds, gives NaN when it cannot
+export function parseTimestamp(value: unknown): number {
+  if (typeof value === 'number') return Number.isSafeInteger(Math.round(value)) ? value : NaN;
+  if (typeof value !== 'string') return NaN;
+
+  const text = value.trim();
+  const clock = /^(?:(\d+):)?(\d+):(\d{2})$/.exec(text);
+  if (clock) {
+    const hours = Number(clock[1] ?? 0);
+    const minutes = Number(clock[2]);
+    const seconds = Number(clock[3]);
+    if (seconds >= 60 || (clock[1] !== undefined && minutes >= 60)) return NaN;
+    const total = hours * 3600 + minutes * 60 + seconds;
+    return Number.isSafeInteger(total) ? total : NaN;
+  }
+
+  return /^\d+$/.test(text) && Number.isSafeInteger(Number(text)) ? Number(text) : NaN;
+}
+
+// the link that opens the video at the given second
+export function youtubeTimeLink(videoId: string, seconds: number): string {
+  return `https://www.youtube.com/watch?v=${videoId}&t=${Math.floor(seconds)}s`;
+}
+
+/** Model-provided resources are links only when they have an explicit web URL. */
+export function safeVideoResourceUrl(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const url = value.trim();
+  if (!/^https?:\/\/[^/\\]/i.test(url) || /[\u0000-\u0020\u007f\\]/.test(url)) return undefined;
+  try {
+    const parsed = new URL(url);
+    if (parsed.username || parsed.password) return undefined;
+    if ((parsed.protocol === 'https:' || parsed.protocol === 'http:') && parsed.hostname) return parsed.href;
+  } catch {
+    // Invalid model output is shown as plain text rather than linked.
+  }
+  return undefined;
+}
+
+// the biggest finite time in the notes, close to the length of the video
+export function notesLength(notes: VideoNotes): number {
+  let biggest = 0;
+  const consider = (value: number): void => {
+    if (Number.isFinite(value)) biggest = Math.max(biggest, value);
+  };
+
+  for (const section of notes.sections) {
+    consider(section.start);
+    consider(section.end);
+    for (const point of section.points) {
+      consider(point.t);
+    }
+  }
+  for (const resource of notes.resources) {
+    consider(resource.t);
+  }
+
+  return biggest;
+}

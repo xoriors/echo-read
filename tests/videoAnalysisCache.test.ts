@@ -6,6 +6,8 @@ import path from 'node:path';
 import { migrate } from '../src/server/adapters/outbound/sqlite/migrations';
 import { SqliteDatabaseProvider } from '../src/server/adapters/outbound/sqlite/sqliteDatabase';
 import { SqliteVideoAnalysisCache } from '../src/server/adapters/outbound/sqlite/sqliteVideoAnalysisCache';
+import { AnalyzeVideoUseCase } from '../src/server/application/usecases/analyzeVideo';
+import { VIDEO_PROMPT_VERSION } from '../src/server/domain/prompts';
 import type { VideoAnalysis } from '../src/server/domain/contentDocument';
 
 const failures: string[] = [];
@@ -27,6 +29,8 @@ const ANALYSIS: VideoAnalysis = {
   text: '**Summary:** a short talk about caching.',
   sources: [{ title: 'Some page', uri: `https://example.com/page` }],
   videoSource: { title: 'The video', uri: `https://www.youtube.com/watch?v=${VIDEO_ID}` },
+  notes: { title: 'The video', tldr: ['a short talk'], sections: [], resources: [] },
+  videoId: VIDEO_ID,
 };
 
 check((await cache.get(VIDEO_ID, 1)) === null, 'an empty cache misses');
@@ -74,7 +78,39 @@ await cache.put({
 const replaced = await cache.get(VIDEO_ID, 1);
 check(replaced?.analysis.text === NEWER.text, 're-analysing a video replaces the old analysis');
 check(replaced?.model === 'gemini-newer', 'and records the model that did it');
+// A missing duration must be recoverable after a server restart. This is the
+// actual persisted representation, including both notes and narration text.
+let modelCalls = 0;
+const analyze = (storage: SqliteVideoAnalysisCache, duration: number | null) =>
+  new AnalyzeVideoUseCase(
+    { analyze: async () => {
+      modelCalls++;
+      const text = JSON.stringify({
+        title: 'Cached talk',
+        tldr: [],
+        sections: [{ start: '0:00', end: '50:00', title: 'Intro', points: [{ t: '45:00', text: 'past end' }] }],
+        resources: [],
+      });
+      return { text, sources: [], model: 'gemini-test' };
+    } },
+    storage,
+    { fetchTitle: async () => null },
+    { fetchDurationSeconds: async () => duration },
+    { debug() {}, info() {}, warn() {}, error() {} },
+  ).execute({ url: ANALYSIS.videoSource.uri });
+
+const unverified = await analyze(cache, null);
+check(unverified.text.includes('past end'), 'an unverified analysis is available during an outage');
 provider.close();
+
+const reopened = new SqliteDatabaseProvider(DIR);
+const restored = new SqliteVideoAnalysisCache(reopened);
+const repaired = await analyze(restored, 100);
+check(repaired.notes.sections[0].end === 100 && !repaired.text.includes('past end'), 'a later read corrects the notes and narration');
+const persisted = await restored.get(VIDEO_ID, VIDEO_PROMPT_VERSION);
+check(persisted?.durationSeconds === 100 && persisted.analysis.notes.sections[0].points.length === 0, 'the database has no stale link');
+check(persisted?.analysis.text === repaired.text && modelCalls === 1, 'repair is persisted without a second model call');
+reopened.close();
 rmSync(DIR, { recursive: true, force: true });
 console.log(failures.length === 0 ? '\nAll passed' : `\n${failures.length} failed`);
 process.exit(failures.length === 0 ? 0 : 1);
