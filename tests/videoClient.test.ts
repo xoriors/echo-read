@@ -1,6 +1,7 @@
 /** The browser side of video notes that needs no browser: follow-along, auto-skip, kept questions, progress text. */
 import { describeVideoProgress } from '../src/client/application/usecases/loadContent';
 import { activeNoteAt, skipTarget } from '../src/client/domain/videoFollow';
+import { EMPTY_LIBRARY, saveForLater, type LibraryEntry } from '../src/client/domain/library';
 import { addVideoQaTurn, parseVideoQa, VIDEO_QA_LIMIT } from '../src/client/domain/videoQa';
 import type { VideoNotes } from '../src/shared/domain/videoNotes';
 import type { VideoQaTurn } from '../src/shared/domain/videoQa';
@@ -52,6 +53,15 @@ const progress = describeVideoProgress({
 });
 check(progress === 'Analyzing 0:24:30–0:50:00... (1 of 3 parts done)', `a long video says which part it is on (${progress})`);
 check(describeVideoProgress({ videoId: 'x', durationSeconds: 60, partial: null, chunks: [{ start: 0, end: 60, state: 'running' }] }) === 'Analyzing video...', 'a short video says nothing about parts');
+
+const videoEntry = (analyzedAt: string, text: string): LibraryEntry => ({
+  id: analyzedAt, kind: 'video', title: 'v', url: 'u', text, sources: [], videoSource: null, createdAt: 0,
+  video: { notes, videoId: 'x', durationSeconds: null, channel: null, analyzedAt, cached: false, goal: null },
+});
+const once = saveForLater(saveForLater(EMPTY_LIBRARY, videoEntry('old', 'a')), videoEntry('old', 'a'));
+check(once.readLater.length === 1, 'saving the same video twice keeps one row');
+const updated = saveForLater(once, videoEntry('new', 'b'));
+check(updated.readLater.length === 1 && updated.readLater[0].video?.analyzedAt === 'new' && updated.readLater[0].text === 'b', 'saving it after Re-analyze replaces the saved notes');
 
 console.log(failures.length === 0 ? '\nDONE all passed' : `\nDONE ${failures.length} failed`);
 process.exit(failures.length === 0 ? 0 : 1);

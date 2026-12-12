@@ -67,9 +67,11 @@ export function videoNotesToMarkdown(notes: VideoNotes, meta: VideoMarkdownMeta)
 
   if (notes.verdict) {
     const segments = notes.segments ?? [];
+    // Only a known length makes an honest "of N min"; the notes' last time may fall short of it.
+    const known = meta.durationSeconds !== null && meta.durationSeconds > 0 ? meta.durationSeconds : 0;
     const matter =
-      segments.length > 0 && length > 0
-        ? ` (about ${Math.round(contentSeconds(segments) / 60)} of ${Math.max(1, Math.round(length / 60))} min matter)`
+      segments.length > 0 && known > 0
+        ? ` (about ${Math.round(contentSeconds(segments) / 60)} of ${Math.max(1, Math.round(known / 60))} min matter)`
         : '';
     lines.push('## Verdict', `**${VERDICT_LABEL[notes.verdict.call]}**${matter}. ${oneLine(notes.verdict.reason)}`.trimEnd());
     if (notes.verdict.watchOnly.length > 0) {
