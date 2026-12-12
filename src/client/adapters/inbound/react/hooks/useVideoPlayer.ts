@@ -73,6 +73,8 @@ export function useVideoPlayer(
         return player;
       })
       .catch((caught: unknown) => {
+        // A failure for a video the user has already left must not touch the new one.
+        if (made !== generation.current) return null;
         setError(caught instanceof Error ? caught.message : 'Could not load the video.');
         creating.current = null;
         return null;

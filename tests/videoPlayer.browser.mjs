@@ -83,6 +83,26 @@ await page.getByRole('button', { name: 'Ask', exact: true }).click();
 check((await page.evaluate(() => window.probe.asked)).join() === 'Is there a free tier?', 'a question is sent');
 check((await page.evaluate(() => window.probe.created())) === 1, 'one player served every click');
 
+// A player that fails to load for a video already left behind must not
+// show its error on, or cancel the loading of, the video now open.
+await page.evaluate(() => { window.probe.hold(); window.probe.switchVideo('aaaaaaaaaaa'); });
+await page.locator('a[data-seconds="200"]').first().click();
+await page.waitForFunction(() => window.probe.pending().length === 1);
+await page.evaluate(() => window.probe.switchVideo('bbbbbbbbbbb'));
+await page.locator('a[data-seconds="200"]').first().click();
+await page.waitForFunction(() => window.probe.pending().length === 2);
+check((await page.evaluate(() => window.probe.pending())).join() === 'aaaaaaaaaaa,bbbbbbbbbbb', 'each video starts its own player');
+await page.evaluate(() => window.probe.settle(0, 'video A failed'));
+await page.waitForTimeout(100);
+const madeBefore = await page.evaluate(() => window.probe.created());
+await page.locator('a[data-seconds="130"]').first().click();
+await page.waitForTimeout(100);
+check((await page.evaluate(() => window.probe.created())) === madeBefore, 'a late failure for the old video leaves the new one loading');
+await page.evaluate(() => window.probe.settle(1));
+await page.waitForFunction(() => window.probe.calls.filter((c) => c.join(':') === 'seek:130').length > 1);
+check(true, 'and the new video plays once it loads');
+check(!(await page.locator('[aria-label="Video player"]').innerText()).includes('video A failed'), 'the old video\'s error is not shown');
+
 await browser.close();
 console.log(failures.length === 0 ? '\nDONE all passed' : `\nDONE ${failures.length} failed`);
 process.exit(failures.length === 0 ? 0 : 1);

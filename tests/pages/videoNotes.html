@@ -24,10 +24,14 @@
         destroy: () => calls.push(['destroy']),
       };
       let created = 0;
+      // With hold on, each player is made only when the test settles it.
+      let hold = false;
+      const pending = [];
       const factory = async (host, videoId) => {
         created += 1;
         host.dataset.videoId = videoId;
-        return fake;
+        if (!hold) return fake;
+        return new Promise((resolve, reject) => pending.push({ videoId, resolve: () => resolve(fake), reject }));
       };
       const notes = {
         title: 'A talk',
@@ -47,14 +51,17 @@
         resources: [],
       };
       const turns = [];
-      window.probe = { calls, created: () => created, setTime: (t) => { time = t; }, play: () => listener(true), plays: 0, asked: [] };
+      window.probe = { calls, created: () => created, hold: () => { hold = true; }, pending: () => pending.map((p) => p.videoId),
+        settle: (i, error) => (error ? pending[i].reject(new Error(error)) : pending[i].resolve()), setTime: (t) => { time = t; }, play: () => listener(true), plays: 0, asked: [] };
 
       function Harness() {
         const [pauseSignal, setPauseSignal] = React.useState(0);
+        const [videoId, setVideoId] = React.useState('dQw4w9WgXcQ');
+        window.probe.switchVideo = setVideoId;
         window.probe.narrationStarts = () => setPauseSignal((n) => n + 1);
         return React.createElement(VideoWorkspace, {
           notes,
-          videoId: 'dQw4w9WgXcQ',
+          videoId,
           durationSeconds: 600,
           fontSize: 16,
           createPlayer: factory,
