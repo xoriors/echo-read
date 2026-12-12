@@ -205,6 +205,22 @@ const noSponsors: SponsorSegmentSource = { async segmentsFor() { return []; } };
   check(highFirst.requests.length === before && plain.cached, 'and plain requests reuse notes first made at high detail');
 }
 
+// ── plain and high detail at once on a short video share one call ───────
+{
+  const analyzer = new PartAnalyzer();
+  const useCase = new AnalyzeVideoUseCase(analyzer, new MemoryCache(), titles, details(600), logger);
+  const [plain, high] = await Promise.all([useCase.execute({ url: LINK }), useCase.execute({ url: LINK, detail: 'high' })]);
+  check(analyzer.requests.filter((r) => r.videoUrl).length === 1, 'overlapping plain and high requests on a short video make one video call');
+  check(plain.notes.tldr.join() === high.notes.tldr.join(), 'and get the same notes');
+
+  const longAnalyzer = new PartAnalyzer();
+  const long = new AnalyzeVideoUseCase(longAnalyzer, new MemoryCache(), titles, details(TWO_HOURS), logger, { chunkCache: new MemoryChunks() });
+  await Promise.all([long.execute({ url: LINK }), long.execute({ url: LINK, detail: 'high' })]);
+  const lows = longAnalyzer.requests.filter((r) => r.videoUrl && r.videoDetail === 'low').length;
+  const fulls = longAnalyzer.requests.filter((r) => r.videoUrl && r.videoDetail === undefined).length;
+  check(lows > 0 && lows === fulls, `a long video keeps the two detail levels apart (${lows} low, ${fulls} full)`);
+}
+
 // ── chapters decide the cut ─────────────────────────────────────────────
 {
   const analyzer = new PartAnalyzer();

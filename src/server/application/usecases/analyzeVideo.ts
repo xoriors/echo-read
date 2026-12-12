@@ -106,6 +106,11 @@ interface Analysed {
 export class AnalyzeVideoUseCase {
   private readonly refreshBudget = new VideoRequestBudget();
   private readonly inFlight = new Map<string, { promise: Promise<VideoAnalysis>; repairing: boolean }>();
+  /**
+   * Single-request analyses running now, by their plain key. Auto and high
+   * detail look the same at one request, so two that overlap share one call.
+   */
+  private readonly wholeRuns = new Map<string, Promise<Analysed>>();
 
   constructor(
     private readonly analyzer: ContentAnalyzer,
@@ -211,7 +216,9 @@ export class AnalyzeVideoUseCase {
     const { notes, model } =
       chunks.length > 1
         ? await this.analyzeLong({ ...meta, key, goal, chunks, refresh, detail: command.detail, onProgress: command.onProgress })
-        : await this.analyzeWhole({ ...meta, goal, onProgress: command.onProgress, detail: command.detail });
+        : await this.shareWhole(videoCacheKey(videoId, goal), () =>
+            this.analyzeWhole({ ...meta, goal, onProgress: command.onProgress, detail: command.detail }),
+          );
 
     // Viewers marked these by hand; they beat the model's guess where both exist.
     const fromViewers = await sponsor;
@@ -242,6 +249,18 @@ export class AnalyzeVideoUseCase {
       analyzedAt: new Date().toISOString(),
       cached: false,
     };
+  }
+
+  private async shareWhole(plainKey: string, run: () => Promise<Analysed>): Promise<Analysed> {
+    const running = this.wholeRuns.get(plainKey);
+    if (running) return running;
+    const promise = run();
+    this.wholeRuns.set(plainKey, promise);
+    try {
+      return await promise;
+    } finally {
+      this.wholeRuns.delete(plainKey);
+    }
   }
 
   /** One request for the whole video. */
