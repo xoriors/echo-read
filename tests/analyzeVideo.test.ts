@@ -17,7 +17,7 @@ import type {
 import type { VideoDurationFetcher } from '../src/server/application/ports/videoDurationFetcher';
 import type { VideoTitleFetcher } from '../src/server/application/ports/videoTitleFetcher';
 import { AnalyzeVideoUseCase } from '../src/server/application/usecases/analyzeVideo';
-import { ContentUnavailableError, UpstreamError, ValidationError } from '../src/shared/domain/errors';
+import { ContentUnavailableError, RateLimitedError, UpstreamError, ValidationError } from '../src/shared/domain/errors';
 
 const failures: string[] = [];
 const check = (ok: boolean, label: string): void => {
@@ -344,11 +344,65 @@ check(empty instanceof ValidationError, 'an empty url is a validation error');
 
 // answers with nothing useful
 const notJson = await getError(() => build(fakeAnalyzer('sorry').analyzer, TITLES, NO_DURATION).execute({ url: link }));
-check(notJson instanceof ContentUnavailableError, 'an answer that is not json is content unavailable');
+check(notJson instanceof UpstreamError && notJson.status === 502, 'malformed JSON is an upstream failure');
 
 const nothing = JSON.stringify({ title: 'x', tldr: [], sections: [], resources: [] });
 const noNotes = await getError(() => build(fakeAnalyzer(nothing).analyzer, TITLES, NO_DURATION).execute({ url: link }));
-check(noNotes instanceof ContentUnavailableError, 'notes with nothing inside are content unavailable');
+check(noNotes instanceof UpstreamError && noNotes.status === 502, 'empty notes are an upstream failure');
+
+// Incomplete output can still be valid JSON. Neither form should be cached.
+for (const text of [REPLY, '{"title":']) {
+  const cache = new InMemoryCache();
+  const partial: ContentAnalyzer = { analyze: async () => ({ text, sources: [], incomplete: true }) };
+  const error = await getError(() => build(partial, TITLES, NO_DURATION, cache).execute({ url: link }));
+  check(error instanceof UpstreamError && error.status === 502, 'an unfinished reply is an upstream failure');
+  check(cache.saved.size === 0, 'unfinished notes are never cached');
+}
+
+{
+  const cache = new InMemoryCache();
+  const blank = JSON.stringify({ sections: [{ start: '0:00', end: '0:10', title: '**', points: [] }] });
+  const error = await getError(() => build(fakeAnalyzer(blank).analyzer, TITLES, NO_DURATION, cache).execute({ url: link }));
+  check(error instanceof UpstreamError && cache.saved.size === 0, 'empty sections cannot produce a title-only cache hit');
+
+  const titles = new FixedTitles('**Clean heading** [t=30]');
+  const clean = await build(fakeAnalyzer(REPLY).analyzer, titles, NO_DURATION).execute({ url: link });
+  check(clean.notes.title === 'Clean heading' && clean.videoSource.title === clean.notes.title, 'oEmbed titles are cleaned too');
+  check(clean.text.startsWith('Clean heading\n'), 'narration receives the cleaned title');
+}
+
+// A cached analysis without a duration gets a metadata-only repair on recovery.
+{
+  const analyzer = new CountingAnalyzer();
+  const cache = new InMemoryCache();
+  await build(analyzer, TITLES, NO_DURATION, cache).execute({ url: LINK });
+  const recovered = new FixedDuration(100);
+  const useCase = build(analyzer, TITLES, recovered, cache);
+  const [a, b] = await Promise.all([useCase.execute({ url: LINK }), useCase.execute({ url: SHORT_LINK })]);
+  check(a.notes.sections.length === 1 && a.notes.sections[0].end === 100, 'recovery bounds cached sections');
+  check(b.text.includes('early point') && !b.text.includes('late point'), 'the repaired text follows the repaired notes');
+  const stored = cache.saved.get(`${VIDEO_ID}:${VIDEO_PROMPT_VERSION}`);
+  check(stored?.durationSeconds === 100 && stored.analysis.text === b.text, 'the corrected row is saved');
+  check(stored?.model === 'gemini-test', 'the original model is preserved');
+  await useCase.execute({ url: LINK });
+  check(analyzer.calls === 1 && recovered.asked.length === 1, 'concurrent repairs coalesce and later hits need no network');
+
+  const refresh = build(analyzer, TITLES, NO_DURATION, cache);
+  const refreshed = await refresh.execute({ url: LINK, refresh: true });
+  check(refreshed.notes.sections[0].end === 100, 'a failed duration lookup on refresh preserves the known bound');
+}
+
+{
+  const cache = new InMemoryCache();
+  const analyzer = new CountingAnalyzer();
+  const duration = new FixedDuration(1000);
+  const useCase = build(analyzer, TITLES, duration, cache);
+  for (let i = 0; i < 6; i++) await useCase.execute({ url: LINK, refresh: true });
+  const error = await getError(() => useCase.execute({ url: SHORT_LINK, refresh: true }));
+  check(error instanceof RateLimitedError && !!error.retryAfterSeconds, 'refresh bursts get a retry delay');
+  await useCase.execute({ url: LINK });
+  check(analyzer.calls === 6 && duration.asked.length === 6, 'limits protect both providers and leave cached reads available');
+}
 
 // gemini answers 403 for a video it cannot open, the user gets a clear message
 const forbidden: ContentAnalyzer = {

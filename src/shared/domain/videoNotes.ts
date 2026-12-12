@@ -43,17 +43,21 @@ export function formatTimestamp(seconds: number, withHours: boolean): string {
 
 // reads 12:22 or 1:02:15 as seconds, a plain number is taken as seconds, gives NaN when it cannot
 export function parseTimestamp(value: unknown): number {
-  if (typeof value === 'number') return value;
+  if (typeof value === 'number') return Number.isSafeInteger(Math.round(value)) ? value : NaN;
   if (typeof value !== 'string') return NaN;
 
   const text = value.trim();
   const clock = /^(?:(\d+):)?(\d+):(\d{2})$/.exec(text);
   if (clock) {
     const hours = Number(clock[1] ?? 0);
-    return hours * 3600 + Number(clock[2]) * 60 + Number(clock[3]);
+    const minutes = Number(clock[2]);
+    const seconds = Number(clock[3]);
+    if (seconds >= 60 || (clock[1] !== undefined && minutes >= 60)) return NaN;
+    const total = hours * 3600 + minutes * 60 + seconds;
+    return Number.isSafeInteger(total) ? total : NaN;
   }
 
-  return /^\d+$/.test(text) ? Number(text) : NaN;
+  return /^\d+$/.test(text) && Number.isSafeInteger(Number(text)) ? Number(text) : NaN;
 }
 
 // the link that opens the video at the given second
@@ -68,6 +72,7 @@ export function safeVideoResourceUrl(value: unknown): string | undefined {
   if (!/^https?:\/\/[^/\\]/i.test(url) || /[\u0000-\u0020\u007f\\]/.test(url)) return undefined;
   try {
     const parsed = new URL(url);
+    if (parsed.username || parsed.password) return undefined;
     if ((parsed.protocol === 'https:' || parsed.protocol === 'http:') && parsed.hostname) return parsed.href;
   } catch {
     // Invalid model output is shown as plain text rather than linked.

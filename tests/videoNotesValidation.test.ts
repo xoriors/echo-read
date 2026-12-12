@@ -128,6 +128,23 @@ for (const duration of [null, 0, NaN]) {
   check(clean.resources[0].t === 120 && clean.resources[1].t === 0, 'fallback resource timestamps are finite');
 }
 
+// Blank sections must never clip earlier content, even when they become
+// empty only after the following section trims away their last point.
+const cleaned = cleanVideoNotes(notesWith({
+  sections: [
+    { start: 0, end: 100, title: 'Keep', points: [{ t: 80, text: 'still here' }] },
+    { start: 30, end: 40, title: '', points: [] },
+    { start: 40, end: 50, title: ' ** ', points: [{ t: 46, text: '[t=46]' }, { t: 60, text: 'outside' }] },
+    { start: 50, end: 100, title: '', points: [{ t: 95, text: 'trimmed' }] },
+    { start: 90, end: 100, title: '', points: [{ t: 97, text: 'useful' }] },
+  ],
+  resources: [{ t: 10, label: '  ' }],
+}), 100);
+check(cleaned.sections.length === 2 && cleaned.sections[0].end === 90, 'only a usable section can trim its predecessor');
+check(cleaned.sections[0].points[0]?.t === 80, 'the earlier point survives blank sections');
+check(cleaned.sections[1].points[0]?.text === 'useful', 'untitled sections with useful points survive');
+check(cleaned.resources.length === 0, 'blank resource labels do not produce empty links');
+
 const links = cleanVideoNotes(notesWith({
   resources: [
     { t: 1, label: 'absolute HTTPS', url: 'https://example.com/book' },

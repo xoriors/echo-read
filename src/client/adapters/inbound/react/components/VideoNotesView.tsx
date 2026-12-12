@@ -25,8 +25,8 @@ export function VideoNotesView({ notes, videoId, fontSize }: VideoNotesViewProps
         <div className="p-4 bg-raised/50 rounded-lg border border-line-strong">
           <h3 className="text-xl font-semibold text-secondary mb-2">TL;DR</h3>
           <ul className="list-disc list-inside space-y-1">
-            {notes.tldr.map((line) => (
-              <li key={line}>{line}</li>
+            {notes.tldr.map((line, index) => (
+              <li key={index}>{line}</li>
             ))}
           </ul>
         </div>
@@ -39,8 +39,8 @@ export function VideoNotesView({ notes, videoId, fontSize }: VideoNotesViewProps
             {section.title}
           </h3>
           <ul className="space-y-1">
-            {section.points.map((point) => (
-              <li key={`${point.t}-${point.text}`}>
+            {section.points.map((point, index) => (
+              <li key={`${point.t}-${index}`}>
                 <Timestamp videoId={videoId} seconds={point.t} withHours={withHours} />
                 {point.text}
               </li>
@@ -53,10 +53,10 @@ export function VideoNotesView({ notes, videoId, fontSize }: VideoNotesViewProps
         <section className="space-y-2">
           <h3 className="text-xl font-semibold text-secondary">Resources</h3>
           <ul className="space-y-1">
-            {notes.resources.map((resource) => {
+            {notes.resources.map((resource, index) => {
               const url = safeVideoResourceUrl(resource.url);
               return (
-                <li key={`${resource.t}-${resource.label}`}>
+                <li key={`${resource.t}-${index}`}>
                   <Timestamp videoId={videoId} seconds={resource.t} withHours={withHours} />
                   {url ? (
                     <a

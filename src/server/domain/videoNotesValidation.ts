@@ -3,7 +3,7 @@ import { notesLength, safeVideoResourceUrl, type VideoNotes, type VideoSection }
 const MAX_TLDR = 3;
 
 // removes the markdown and the [t=...] marks the model sometimes writes
-function cleanText(text: string): string {
+export function cleanVideoText(text: string): string {
   return text
     .replace(/\*\*/g, '')
     .replace(/\[t=[^\]]*\]/g, '')
@@ -27,43 +27,40 @@ export function cleanVideoNotes(notes: VideoNotes, duration: number | null): Vid
     ? Math.floor(duration)
     : notesLength(notes);
 
-  // Drop unusable sections before they can truncate a valid section.
-  const sections: VideoSection[] = notes.sections
+  const sections = notes.sections
     .filter((section) => Number.isFinite(section.start) && Number.isFinite(section.end))
-    .map((section) => ({
-      start: clampTime(section.start, limit),
-      end: clampTime(section.end, limit),
-      title: cleanText(section.title),
-      points: section.points.map((point) => ({ t: Math.round(point.t), text: cleanText(point.text) })),
-    }))
-    .filter((section) => section.start < section.end)
     .sort((a, b) => a.start - b.start);
 
-  // a section that starts before the previous one ends cuts the previous one
-  for (let i = 1; i < sections.length; i++) {
-    if (sections[i].start < sections[i - 1].end) {
-      sections[i - 1].end = sections[i].start;
-    }
+  // Work backwards so only a section that survives clipping and text cleanup
+  // can shorten its predecessor. An untitled section may still have useful points.
+  const validSections: VideoSection[] = [];
+  let nextStart = limit;
+  for (const section of sections.reverse()) {
+    const start = clampTime(section.start, limit);
+    const end = clampTime(section.end, nextStart);
+    if (start >= end) continue;
+
+    const title = cleanVideoText(section.title);
+    const points = section.points
+      .map((point) => ({ t: Math.round(point.t), text: cleanVideoText(point.text) }))
+      .filter((point) => point.text && point.t >= start && point.t <= end)
+      .sort((a, b) => a.t - b.t);
+    if (!title && points.length === 0) continue;
+
+    validSections.push({ start, end, title, points });
+    nextStart = start;
   }
 
-  const validSections = sections
-    .filter((section) => section.start < section.end)
-    .map((section) => ({
-      ...section,
-      // a point outside its section is dropped
-      points: section.points
-        .filter((point) => point.t >= section.start && point.t <= section.end)
-        .sort((a, b) => a.t - b.t),
-    }));
-
   return {
-    title: cleanText(notes.title),
-    tldr: notes.tldr.map(cleanText).filter((line) => line !== '').slice(0, MAX_TLDR),
-    sections: validSections,
-    resources: notes.resources.map((resource) => ({
-      t: clampTime(resource.t, limit),
-      label: cleanText(resource.label),
-      url: safeVideoResourceUrl(resource.url),
-    })),
+    title: cleanVideoText(notes.title),
+    tldr: notes.tldr.map(cleanVideoText).filter((line) => line !== '').slice(0, MAX_TLDR),
+    sections: validSections.reverse(),
+    resources: notes.resources
+      .map((resource) => ({
+        t: clampTime(resource.t, limit),
+        label: cleanVideoText(resource.label),
+        url: safeVideoResourceUrl(resource.url),
+      }))
+      .filter((resource) => resource.label !== ''),
   };
 }

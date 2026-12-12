@@ -1,5 +1,5 @@
 // checks how times are shown and linked
-import { formatTimestamp, notesLength, parseTimestamp, youtubeTimeLink, type VideoNotes } from '../src/shared/domain/videoNotes';
+import { safeVideoResourceUrl, formatTimestamp, notesLength, parseTimestamp, youtubeTimeLink, type VideoNotes } from '../src/shared/domain/videoNotes';
 
 const failures: string[] = [];
 const check = (ok: boolean, label: string): void => {
@@ -48,6 +48,14 @@ check(Number.isNaN(parseTimestamp('later')), 'a text that is not a time is NaN')
 check(Number.isNaN(parseTimestamp('1:2')), 'seconds need two digits');
 check(Number.isNaN(parseTimestamp(undefined)), 'a missing time is NaN');
 check(parseTimestamp(formatTimestamp(4510, true)) === 4510, 'a time shown with hours is read back');
+
+for (const clock of ['1:99', '0:60', '1:65:00', '0:60:59', '1:59:60', '99999999999999999999:00']) {
+  check(Number.isNaN(parseTimestamp(clock)), `invalid clock is rejected: ${clock}`);
+}
+check(parseTimestamp('1:59:59') === 7199, 'last second of the hour is valid');
+for (const url of ['javascript:void(0)', 'data:text/plain,notes', 'https://user@example.com', 'https://user:pass@example.com']) {
+  check(safeVideoResourceUrl(url) === undefined, `unsafe resource is plain text: ${url}`);
+}
 
 console.log(failures.length === 0 ? '\nDONE all passed' : `\nDONE ${failures.length} failed`);
 process.exit(failures.length === 0 ? 0 : 1);
