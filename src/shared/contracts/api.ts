@@ -10,6 +10,8 @@ import type { Flashcard, QuizItem } from '../domain/studyPack';
 import type { PaperChatAction, PaperChatTurn } from '../domain/paperChat';
 import type { PaperDeck } from '../domain/paperSlides';
 import type { VideoNotes } from '../domain/videoNotes';
+import type { VideoDetailChoice, VideoProgress } from '../domain/videoJobs';
+import type { VideoAnswer } from '../domain/videoQa';
 
 /**
  * The wire contract between the browser hexagon and the server hexagon.
@@ -22,6 +24,10 @@ import type { VideoNotes } from '../domain/videoNotes';
 export const API_ROUTES = {
   fetchArticle: '/api/fetch-article',
   analyzeVideo: '/api/analyze-video',
+  /** POST starts (or joins) an analysis; GET `${videoJobs}/:jobId` polls it. */
+  videoJobs: '/api/video-jobs',
+  /** POST `${videos}/:videoId/ask` asks a question about a video. */
+  videos: '/api/videos',
   summarizeText: '/api/summarize-text',
   briefPaper: '/api/brief-paper',
   discoverPapers: '/api/papers/discover',
@@ -52,7 +58,30 @@ export interface FetchArticleRequest {
 
 export interface AnalyzeVideoRequest {
   url: string;
+  /** What the reader wants from the video; answered first, in full. */
+  goal?: string;
+  /** Look closer at slides and code, at a higher token cost. */
+  detail?: VideoDetailChoice;
+  /** Analyse again instead of using the cached notes. */
+  refresh?: boolean;
 }
+
+/** An analysis in progress or finished. Poll until `status` is not `running`. */
+export interface VideoJobResponse {
+  jobId: string;
+  status: 'running' | 'done' | 'failed';
+  progress: VideoProgress | null;
+  result: VideoAnalysisResponse | null;
+  error: { message: string; status: number; retryAfterSeconds?: number } | null;
+}
+
+export interface AskVideoRequest {
+  question: string;
+  /** The goal the notes were made with, so goal-specific notes can be used. */
+  goal?: string;
+}
+
+export type AskVideoResponse = VideoAnswer;
 
 export interface BriefPaperRequest {
   /** An arXiv, alphaXiv or Hugging Face Papers link, or a bare arXiv id. */
@@ -141,6 +170,12 @@ export interface VideoAnalysisResponse extends DocumentResponse {
   /** The notes with their times. `text` is the same notes as plain text. */
   notes: VideoNotes;
   videoId: string;
+  durationSeconds: number | null;
+  channel: string | null;
+  /** When the notes were written, ISO 8601. */
+  analyzedAt: string;
+  /** True when the notes came from the cache instead of a new analysis. */
+  cached: boolean;
 }
 
 export interface GenerateSpeechResponse {

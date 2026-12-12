@@ -1,0 +1,75 @@
+<!doctype html>
+<html>
+  <head><meta charset="utf-8" /><title>video notes probe</title></head>
+  <body>
+    <div id="root"></div>
+    <pre id="out"></pre>
+    <script type="module">
+      import React from 'react';
+      import { createRoot } from 'react-dom/client';
+      import '/src/client/adapters/inbound/react/theme.css';
+      import { VideoWorkspace } from '/src/client/adapters/inbound/react/components/video/VideoWorkspace.tsx';
+
+      // A stand-in for the YouTube player: it records what it was told, and
+      // the test moves its clock and plays or pauses it by hand.
+      const calls = [];
+      let listener = () => {};
+      let time = 0;
+      const fake = {
+        seek: (s) => { calls.push(['seek', s]); time = s; listener(true); },
+        playRange: (a, b) => { calls.push(['playRange', a, b]); time = a; listener(true); },
+        pause: () => { calls.push(['pause']); listener(false); },
+        currentTime: () => time,
+        onStateChange: (l) => { listener = l; },
+        destroy: () => calls.push(['destroy']),
+      };
+      let created = 0;
+      const factory = async (host, videoId) => {
+        created += 1;
+        host.dataset.videoId = videoId;
+        return fake;
+      };
+      const notes = {
+        title: 'A talk',
+        tldr: ['one'],
+        focus: { goal: 'the pricing', points: [{ t: 130, text: 'It costs $10.' }] },
+        verdict: { call: 'skim', reason: 'Half is filler.', watchOnly: [{ start: 120, end: 300, why: 'the core' }] },
+        segments: [
+          { start: 0, end: 120, kind: 'intro' },
+          { start: 120, end: 300, kind: 'content' },
+          { start: 300, end: 600, kind: 'filler' },
+        ],
+        sections: [
+          { start: 0, end: 120, title: 'Intro', points: [{ t: 10, text: 'hello' }] },
+          { start: 120, end: 300, title: 'Pricing', points: [{ t: 130, text: 'ten dollars' }, { t: 200, text: 'annual plan' }] },
+          { start: 300, end: 600, title: 'Chat', points: [] },
+        ],
+        resources: [],
+      };
+      const turns = [];
+      window.probe = { calls, created: () => created, setTime: (t) => { time = t; }, play: () => listener(true), plays: 0, asked: [] };
+
+      function Harness() {
+        const [pauseSignal, setPauseSignal] = React.useState(0);
+        window.probe.narrationStarts = () => setPauseSignal((n) => n + 1);
+        return React.createElement(VideoWorkspace, {
+          notes,
+          videoId: 'dQw4w9WgXcQ',
+          durationSeconds: 600,
+          fontSize: 16,
+          createPlayer: factory,
+          pauseSignal,
+          onVideoPlay: () => { window.probe.plays += 1; },
+          qa: {
+            turns: [{ question: 'How much?', answer: '$10.', covered: true, from: 'notes', at: 1, citations: [{ t: 130, quote: 'ten dollars' }] }],
+            asking: false,
+            error: null,
+            onAsk: (q) => window.probe.asked.push(q),
+          },
+        });
+      }
+      createRoot(document.getElementById('root')).render(React.createElement(Harness));
+      document.getElementById('out').textContent = 'READY';
+    </script>
+  </body>
+</html>

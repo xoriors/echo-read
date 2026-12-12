@@ -146,19 +146,45 @@ export function pdfPrompt(readMode: ReadMode, selection: PdfSelection): Prompt {
  * analyses then stop matching and every video is analysed again.
  * 2: notes from the video itself instead of web search results.
  * 3: notes as sections with times, answered as JSON.
+ * 4: a verdict and a skip map; a focus goal; long videos in chunks.
  */
-export const VIDEO_PROMPT_VERSION = 3;
+export const VIDEO_PROMPT_VERSION = 4;
+
+export interface VideoPromptOptions {
+  /** What the reader wants from the video, when they said. */
+  goal?: string | null;
+  /** The part of a long video this request is shown, in seconds. */
+  chunk?: { start: number; end: number } | null;
+}
 
 /**
  * asks the model to write notes with times from the video it is shown.
  * duration is the real length in seconds, when we know it.
  */
-export function videoContentPrompt(duration: number | null = null): Prompt {
+export function videoContentPrompt(duration: number | null = null, options: VideoPromptOptions = {}): Prompt {
+  const withHours = (duration ?? options.chunk?.end ?? 0) >= 3600;
+  const clock = (seconds: number): string => formatTimestamp(seconds, withHours);
   // telling the model how long the video is keeps its times inside the video
   const length =
-    duration === null
-      ? []
-      : [`The video is ${formatTimestamp(duration, duration >= 3600)} long, so no time can be later than that.`];
+    duration === null ? [] : [`The video is ${clock(duration)} long, so no time can be later than that.`];
+  const chunk = options.chunk
+    ? [
+        '',
+        `You are shown only the part of the video from ${clock(options.chunk.start)} to ${clock(options.chunk.end)}.`,
+        'Write notes for that part only.',
+        `Write every time from the start of the WHOLE video, not from the start of this part: the first time you write is about ${clock(options.chunk.start)}.`,
+      ]
+    : [];
+  const goal = options.goal?.trim();
+  const focus = goal
+    ? [
+        '',
+        `The reader wants this from the video: "${goal}".`,
+        '- focus: everything relevant to that, first and in full detail, each point with its time.',
+        '  If the video has nothing on it, give no focus points and say so in the tldr.',
+        '- Keep the rest of the notes brief.',
+      ]
+    : [];
 
   return {
     systemInstruction: [
@@ -182,6 +208,12 @@ export function videoContentPrompt(duration: number | null = null): Prompt {
       '- sections: the video split in order, each with a start and an end.',
       '- points: the details of a section, each with the time where it is said or shown.',
       '- resources: tools, books, papers or links the video mentions, each with the time.',
+      '- segments: the whole video split into stretches, each one of: content, intro, outro, sponsor,',
+      '  self_promo, filler or tangent. Together they cover the video from start to end without overlapping.',
+      '- verdict: call is watch, skim or skip; reason is one honest sentence; watchOnly lists the parts',
+      '  worth watching, each with why. Be honest. If 80% is filler, say so.',
+      ...focus,
+      ...chunk,
       '',
       'Every time is written as minutes and seconds from the start of the video, like 12:22.',
       'When the video is an hour or longer, write hours too, like 1:02:15.',
@@ -189,6 +221,72 @@ export function videoContentPrompt(duration: number | null = null): Prompt {
       ...length,
       'A point must be inside the start and end of its section. Sections must not overlap.',
       'Write plain text. Do not use markdown, no asterisks.',
+    ].join('\n'),
+  };
+}
+
+/**
+ * The summary and verdict of a long video, written from the notes of its
+ * parts. Text only: the video is not sent again.
+ */
+export function videoReducePrompt(notesText: string, goal: string | null = null): Prompt {
+  return {
+    systemInstruction:
+      'You turn the notes of the parts of one long video into its summary and verdict. Use only the notes. Answer only with the JSON that was asked for.',
+    userPrompt: [
+      'These are notes for each part of one video, in order, with times.',
+      '',
+      notesText,
+      '',
+      '- tldr: three bullets at most, the main points of the whole video.',
+      '- verdict: call is watch, skim or skip; reason is one honest sentence; watchOnly lists up to five',
+      '  parts worth watching, each with why. Be honest. If most of it is filler, say so.',
+      ...(goal ? [`The reader wants this from the video: "${goal}". Mention in the tldr whether the video covers it.`] : []),
+      'Write times as minutes and seconds, like 12:22, or 1:02:15 past an hour. Plain text, no markdown.',
+    ].join('\n'),
+  };
+}
+
+/** Answers a question from the saved notes alone, or says they do not cover it. */
+export function videoNotesQuestionPrompt(notesText: string, question: string): Prompt {
+  return {
+    systemInstruction: [
+      'You answer questions about a video using only its notes, which have times.',
+      'If the notes do not answer the question fully, set covered to false and, when the notes',
+      'suggest where in the video the answer is, give that part as lookAt. Never guess.',
+      'Answer only with the JSON that was asked for.',
+    ].join(' '),
+    userPrompt: [
+      'Notes of the video:',
+      notesText,
+      '',
+      `Question: ${question}`,
+      '',
+      'Cite the time of every moment your answer rests on, with a short quote of what is said there.',
+      'Write times as minutes and seconds, like 12:22, or 1:02:15 past an hour. Plain text, no markdown.',
+    ].join('\n'),
+  };
+}
+
+/** Answers a question by watching the video, or a part of it. */
+export function videoQuestionPrompt(question: string, clip: { start: number; end: number } | null): Prompt {
+  const withHours = (clip?.end ?? 0) >= 3600;
+  return {
+    systemInstruction: [
+      'You answer questions about the attached YouTube video, from what is said and shown in it.',
+      'If the video does not answer the question, set covered to false and say so plainly. Never guess.',
+      'Answer only with the JSON that was asked for.',
+    ].join(' '),
+    userPrompt: [
+      `Question: ${question}`,
+      ...(clip
+        ? [
+            `You are shown the part of the video from ${formatTimestamp(clip.start, withHours)} to ${formatTimestamp(clip.end, withHours)}.`,
+            'Write every time from the start of the WHOLE video.',
+          ]
+        : []),
+      'Cite the time of every moment your answer rests on, with a short quote of what is said or shown there.',
+      'Write times as minutes and seconds, like 12:22, or 1:02:15 past an hour. Plain text, no markdown.',
     ].join('\n'),
   };
 }

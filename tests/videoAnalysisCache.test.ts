@@ -31,6 +31,10 @@ const ANALYSIS: VideoAnalysis = {
   videoSource: { title: 'The video', uri: `https://www.youtube.com/watch?v=${VIDEO_ID}` },
   notes: { title: 'The video', tldr: ['a short talk'], sections: [], resources: [] },
   videoId: VIDEO_ID,
+  durationSeconds: null,
+  channel: null,
+  analyzedAt: '2026-12-12T00:00:00.000Z',
+  cached: false,
 };
 
 check((await cache.get(VIDEO_ID, 1)) === null, 'an empty cache misses');

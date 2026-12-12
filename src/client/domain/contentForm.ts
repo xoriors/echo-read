@@ -6,6 +6,7 @@ import {
 } from '../../shared/domain/contentSource';
 import { parseArxivId } from '../../shared/domain/arxiv';
 import type { DocumentMode } from './documentMode';
+import type { VideoDetailChoice } from '../../shared/domain/videoJobs';
 
 /**
  * What the reader has typed in, before it becomes a request.
@@ -20,6 +21,10 @@ export interface ContentForm {
   url: string;
   pastedText: string;
   pdf: PdfForm;
+  /** Optional: what the reader wants from a video. */
+  videoGoal: string;
+  /** Look closer at slides and code in a video. */
+  videoDetail: VideoDetailChoice;
 }
 
 export interface PdfForm {
@@ -46,6 +51,8 @@ export const EMPTY_CONTENT_FORM: ContentForm = {
   url: '',
   pastedText: '',
   pdf: EMPTY_PDF_FORM,
+  videoGoal: '',
+  videoDetail: 'auto',
 };
 
 /**

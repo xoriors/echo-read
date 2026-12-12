@@ -10,7 +10,9 @@ import {
 } from '../../../shared/domain/page';
 import { briefingScript, type PaperBrief } from '../../../shared/domain/paperBrief';
 import { READ_MODE_ACTION, isSummaryMode, type ReadMode } from '../../../shared/domain/readMode';
-import type { VideoNotes } from '../../../shared/domain/videoNotes';
+import { formatTimestamp } from '../../../shared/domain/videoNotes';
+import type { VideoDetailChoice, VideoProgress } from '../../../shared/domain/videoJobs';
+import type { OpenVideo } from '../../domain/videoDocument';
 import type { ContentGateway, RetrievedContent } from '../ports/contentGateway';
 import type { PdfSource } from '../ports/pdfSource';
 import type { StatusChannel } from '../ports/statusChannel';
@@ -27,7 +29,14 @@ const MAX_SINGLE_CALL_CHARACTERS = 200_000;
 export type LoadContentCommand =
   | { kind: 'url'; url: string; readMode: ReadMode }
   | { kind: 'text'; text: string; readMode: ReadMode }
-  | { kind: 'video'; url: string }
+  | {
+      kind: 'video';
+      url: string;
+      goal?: string;
+      detail?: VideoDetailChoice;
+      refresh?: boolean;
+      onProgress?: (progress: VideoProgress) => void;
+    }
   | { kind: 'pdf'; source: PdfSource; readMode: ReadMode; selection: PdfSelection }
   | { kind: 'paper'; input: string };
 
@@ -35,8 +44,8 @@ export interface LoadedContent {
   text: string;
   sources: GroundingSource[];
   videoSource: GroundingSource | null;
-  notes: VideoNotes | null;
-  videoId: string | null;
+  /** Set for a video: its notes with times, and what is known about it. */
+  video: OpenVideo | null;
   /**
    * The document as pages. Sources without real pages collapse to one, so
    * everything downstream can cite a page without knowing the source kind.
@@ -72,8 +81,7 @@ export class LoadContentUseCase {
       text: retrieved.text,
       sources: retrieved.sources ?? [],
       videoSource: retrieved.videoSource ?? null,
-      notes: retrieved.notes ?? null,
-      videoId: retrieved.videoId ?? null,
+      video: retrieved.video ?? null,
       pages: retrieved.pages ?? singlePage(retrieved.text),
       paper: retrieved.paper ?? null,
     };
@@ -150,7 +158,15 @@ export class LoadContentUseCase {
         return this.gateway.fetchArticle(command.url, command.readMode);
 
       case 'video':
-        return this.gateway.analyzeVideo(command.url);
+        return this.gateway.analyzeVideo(command.url, {
+          goal: command.goal,
+          detail: command.detail,
+          refresh: command.refresh,
+          onProgress: (progress) => {
+            this.status.publish(describeVideoProgress(progress));
+            command.onProgress?.(progress);
+          },
+        });
 
       case 'text':
         // "Full" needs no model call — the reader already gave us the text.
@@ -172,7 +188,7 @@ function describeWork(command: LoadContentCommand): string {
     case 'url':
       return `${READ_MODE_ACTION[command.readMode]} article...`;
     case 'video':
-      return 'Analyzing video...';
+      return command.refresh ? 'Analyzing the video again...' : 'Analyzing video...';
     case 'pdf':
       return `${READ_MODE_ACTION[command.readMode]} PDF...`;
     case 'paper':
@@ -180,4 +196,17 @@ function describeWork(command: LoadContentCommand): string {
     case 'text':
       return command.readMode === 'full' ? 'Preparing text...' : `${READ_MODE_ACTION[command.readMode]} text...`;
   }
+}
+
+/** "Analyzing 30:00–55:00… (2 of 5 parts done)" for a long video; the plain message otherwise. */
+export function describeVideoProgress(progress: VideoProgress): string {
+  const { chunks } = progress;
+  if (chunks.length <= 1) return 'Analyzing video...';
+  const withHours = (progress.durationSeconds ?? 0) >= 3600;
+  const done = chunks.filter((chunk) => chunk.state === 'done').length;
+  const running = chunks.find((chunk) => chunk.state === 'running');
+  const where = running
+    ? `Analyzing ${formatTimestamp(running.start, withHours)}–${formatTimestamp(running.end, withHours)}... `
+    : 'Analyzing video... ';
+  return `${where}(${done} of ${chunks.length} parts done)`;
 }

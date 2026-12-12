@@ -7,7 +7,12 @@ import type { ReadMode } from '../../../../shared/domain/readMode';
 import { BRIEF_LAYER_LABEL, briefToMarkdown, briefingScript, type BriefLayer, type PaperBrief } from '../../../../shared/domain/paperBrief';
 import { chatAnswerScript, type PaperChatTurn } from '../../../../shared/domain/paperChat';
 import { deckScript, type PaperDeck } from '../../../../shared/domain/paperSlides';
-import type { VideoNotes } from '../../../../shared/domain/videoNotes';
+import type { VideoProgress } from '../../../../shared/domain/videoJobs';
+import { videoNotesToMarkdown } from '../../../../shared/domain/videoNotesMarkdown';
+import type { VideoQaTurn } from '../../../../shared/domain/videoQa';
+import type { OpenVideo } from '../../../domain/videoDocument';
+import { addVideoQaTurn } from '../../../domain/videoQa';
+import { VideoWorkspace } from './components/video/VideoWorkspace';
 import type { LoadContentCommand } from '../../../application/usecases/loadContent';
 import type { LibraryEntry } from '../../../domain/library';
 import type {
@@ -62,9 +67,8 @@ interface OpenDocument {
   pages: DocumentPage[];
   sources: GroundingSource[];
   videoSource: GroundingSource | null;
-  /** Only for a video that was just analyzed. History keeps the plain text only. */
-  notes: VideoNotes | null;
-  videoId: string | null;
+  /** Set for an analysed video: its notes with times, and what is known about it. */
+  video: OpenVideo | null;
   url?: string;
   pdfUrl?: string;
   shareLink: string | null;
@@ -93,7 +97,19 @@ type HeldPaper =
  */
 
 export default function App(): React.JSX.Element {
-  const { loadContent, player, library: libraryService, study, cardSpeaker, voices, papers, paperDecks } = useContainer();
+  const {
+    loadContent,
+    player,
+    library: libraryService,
+    study,
+    cardSpeaker,
+    voices,
+    papers,
+    paperDecks,
+    videoQuestions,
+    videoQa,
+    createVideoPlayer,
+  } = useContainer();
 
   const controller = useContentForm();
   const narration = useNarration();
@@ -120,6 +136,15 @@ export default function App(): React.JSX.Element {
   }, []);
 
   const textRef = useRef<HTMLParagraphElement>(null);
+
+  /** The parts of a long video that are done, while the rest are analysed. */
+  const [videoProgress, setVideoProgress] = useState<VideoProgress | null>(null);
+  const [videoQaHistory, setVideoQaHistory] = useState(() => videoQa.read());
+  const [askingVideo, setAskingVideo] = useState(false);
+  const [askError, setAskError] = useState<string | null>(null);
+  const [markdownCopied, setMarkdownCopied] = useState(false);
+  /** Bumped whenever narration starts, so an embedded video stops. */
+  const [videoPauseSignal, setVideoPauseSignal] = useState(0);
 
   const updatePreferences = useCallback((changes: Partial<ReadingPreferences>) => {
     setPreferences((previous) => ({ ...previous, ...changes }));
@@ -184,9 +209,11 @@ export default function App(): React.JSX.Element {
     holdPaper(null, false);
     player.reset();
     setIsFetching(true);
+    setVideoProgress(null);
 
     try {
-      const loaded = await loadContent.execute(commandFor(controller.form, controller.pdfFile));
+      const loaded = await loadContent.execute(commandFor(controller.form, controller.pdfFile, setVideoProgress));
+      setVideoProgress(null);
       const paper = loaded.paper;
       const entry = libraryService.remember({
         kind: controller.form.kind,
@@ -197,6 +224,7 @@ export default function App(): React.JSX.Element {
         sources: loaded.sources,
         videoSource: loaded.videoSource,
         ...(paper ? { paper } : {}),
+        ...(loaded.video ? { video: loaded.video } : {}),
       });
 
       setStudyPack(null);
@@ -210,8 +238,7 @@ export default function App(): React.JSX.Element {
         pages: loaded.pages,
         sources: loaded.sources,
         videoSource: loaded.videoSource,
-        notes: loaded.notes,
-        videoId: loaded.videoId,
+        video: loaded.video,
         url: entry.url,
         pdfUrl: entry.pdfUrl,
         shareLink: paper?.paper.absUrl ?? shareableLink(controller.form),
@@ -246,9 +273,84 @@ export default function App(): React.JSX.Element {
         await player.load(loaded.text);
       }
     } catch (caught) {
+      setVideoProgress(null);
       fail(messageOf(caught));
     }
   }, [controller.form, controller.pdfFile, fail, holdPaper, libraryService, loadContent, player, setStatus]);
+
+  /** Analyses the open video again, skipping the cached notes. */
+  const handleReanalyze = useCallback(async () => {
+    const current = openDocument;
+    if (!current?.video || !current.url) return;
+    setError(null);
+    setIsFetching(true);
+    setVideoProgress(null);
+    try {
+      const loaded = await loadContent.execute({
+        kind: 'video',
+        url: current.url,
+        goal: current.video.goal ?? undefined,
+        refresh: true,
+        onProgress: setVideoProgress,
+      });
+      setVideoProgress(null);
+      setOpenDocument((open) =>
+        open && open.url === current.url ? { ...open, text: loaded.text, pages: loaded.pages, video: loaded.video } : open,
+      );
+      setIsFetching(false);
+      setStatus('Generating audio...');
+      await player.load(loaded.text, { autoplay: false });
+      setStatus('');
+    } catch (caught) {
+      setVideoProgress(null);
+      fail(messageOf(caught));
+    }
+  }, [fail, loadContent, openDocument, player, setStatus]);
+
+  const openVideo = openDocument?.video ?? null;
+  const videoTurns: VideoQaTurn[] = openVideo ? (videoQaHistory[openVideo.videoId] ?? []) : [];
+
+  const handleAskVideo = useCallback(
+    async (question: string) => {
+      if (!openVideo) return;
+      setAskError(null);
+      setAskingVideo(true);
+      try {
+        const answer = await videoQuestions.askVideo(openVideo.videoId, question, openVideo.goal);
+        const next = addVideoQaTurn(videoQa.read(), openVideo.videoId, { ...answer, question, at: Date.now() });
+        videoQa.write(next);
+        setVideoQaHistory(next);
+      } catch (caught) {
+        setAskError(messageOf(caught));
+      } finally {
+        setAskingVideo(false);
+      }
+    },
+    [openVideo, videoQa, videoQuestions],
+  );
+
+  const videoMarkdown = useCallback((): string | null => {
+    if (!openVideo) return null;
+    return videoNotesToMarkdown(openVideo.notes, {
+      videoId: openVideo.videoId,
+      channel: openVideo.channel,
+      durationSeconds: openVideo.durationSeconds,
+      analyzedAt: openVideo.analyzedAt || new Date().toISOString(),
+      questions: videoQaHistory[openVideo.videoId] ?? [],
+    });
+  }, [openVideo, videoQaHistory]);
+
+  const handleCopyMarkdown = useCallback(async () => {
+    const markdown = videoMarkdown();
+    if (!markdown || !(await copyToClipboard(markdown))) return;
+    setMarkdownCopied(true);
+    setTimeout(() => setMarkdownCopied(false), COPIED_FEEDBACK_MS);
+  }, [videoMarkdown]);
+
+  // Video and narration never talk over each other: narration starting stops the video.
+  useEffect(() => {
+    if (narration.state === PlaybackState.Playing) setVideoPauseSignal((signal) => signal + 1);
+  }, [narration.state]);
 
   /** Shows a brief that was written in the background, from the reading list. */
   const handleOpenPaper = useCallback(
@@ -276,8 +378,7 @@ export default function App(): React.JSX.Element {
         pages: [{ number: 1, text }],
         sources,
         videoSource: null,
-        notes: null,
-        videoId: null,
+        video: null,
         url: entry.url,
         shareLink: brief.paper.absUrl,
         paper: brief,
@@ -312,8 +413,7 @@ export default function App(): React.JSX.Element {
         pages: [{ number: 1, text: entry.text }],
         sources: entry.sources,
         videoSource: entry.videoSource,
-        notes: null,
-        videoId: null,
+        video: entry.video ?? null,
         url: entry.url,
         pdfUrl: entry.pdfUrl,
         shareLink: entry.url ?? entry.pdfUrl ?? null,
@@ -346,6 +446,7 @@ export default function App(): React.JSX.Element {
       sources: openDocument.sources,
       videoSource: openDocument.videoSource,
       ...(openDocument.paper ? { paper: openDocument.paper } : {}),
+      ...(openDocument.video ? { video: openDocument.video } : {}),
     });
   }, [openDocument, libraryService]);
 
@@ -496,6 +597,19 @@ export default function App(): React.JSX.Element {
 
         <StatusBanner status={status} error={error ?? narration.error} busy={isBusy} />
 
+        {isFetching && videoProgress?.partial && (
+          <div className="bg-surface p-6 sm:p-8 rounded-2xl shadow-2xl mb-8" aria-busy="true">
+            <h2 className="text-3xl font-bold text-fg mb-4 border-b border-line pb-2">Video notes so far</h2>
+            <VideoWorkspace
+              notes={videoProgress.partial}
+              videoId={videoProgress.videoId}
+              durationSeconds={videoProgress.durationSeconds}
+              fontSize={preferences.fontSize}
+              pending={videoProgress.chunks}
+            />
+          </div>
+        )}
+
         {/* Only when nothing is open: a reader who has just fetched something
             came here to read it, and the study panel carries its own due
             banner for anyone already in Learn. */}
@@ -567,8 +681,25 @@ export default function App(): React.JSX.Element {
             text={openDocument.text}
             sources={openDocument.sources}
             videoSource={openDocument.videoSource}
-            notes={openDocument.notes}
-            videoId={openDocument.videoId}
+            video={openDocument.video}
+            videoTools={
+              openDocument.video
+                ? {
+                    createPlayer: createVideoPlayer,
+                    pauseSignal: videoPauseSignal,
+                    onVideoPlay: () => player.pause(),
+                    qa: { turns: videoTurns, asking: askingVideo, error: askError, onAsk: (q) => void handleAskVideo(q) },
+                    busy: isFetching,
+                    markdownCopied,
+                    onReanalyze: () => void handleReanalyze(),
+                    onDownloadMarkdown: () => {
+                      const markdown = videoMarkdown();
+                      if (markdown) downloadTextFile(markdownFileName(openDocument.video!), markdown);
+                    },
+                    onCopyMarkdown: () => void handleCopyMarkdown(),
+                  }
+                : undefined
+            }
             kind={openDocument.kind}
             readMode={openDocument.readMode}
             progress={narration.documentProgress}
@@ -619,13 +750,29 @@ export default function App(): React.JSX.Element {
   );
 }
 
+/** A file name from the video's title, safe on every system. */
+function markdownFileName(video: OpenVideo): string {
+  const base = video.notes.title.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 80);
+  return `${base || video.videoId}.md`;
+}
+
 /** Maps the validated form onto the command the use case understands. */
-function commandFor(form: ContentForm, pdfFile: File | null): LoadContentCommand {
+function commandFor(
+  form: ContentForm,
+  pdfFile: File | null,
+  onVideoProgress?: (progress: VideoProgress) => void,
+): LoadContentCommand {
   switch (form.kind) {
     case 'url':
       return { kind: 'url', url: form.url, readMode: readModeFor(form.readMode) };
     case 'video':
-      return { kind: 'video', url: form.url };
+      return {
+        kind: 'video',
+        url: form.url,
+        goal: form.videoGoal.trim() || undefined,
+        detail: form.videoDetail,
+        onProgress: onVideoProgress,
+      };
     case 'paper':
       return { kind: 'paper', input: form.url };
     case 'text':

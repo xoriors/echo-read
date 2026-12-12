@@ -1,6 +1,7 @@
 import type { SourceKind } from '../../shared/domain/contentSource';
 import type { GroundingSource } from '../../shared/domain/groundingSource';
 import type { PaperBrief } from '../../shared/domain/paperBrief';
+import type { OpenVideo } from './videoDocument';
 
 /** Something the reader already opened, kept so they can return to it. */
 export interface LibraryEntry {
@@ -16,6 +17,8 @@ export interface LibraryEntry {
   videoSource: GroundingSource | null;
   /** Kept whole, so reopening a paper shows its brief without another model call. */
   paper?: PaperBrief;
+  /** Kept whole, so reopening a video shows its notes, player and questions. */
+  video?: OpenVideo;
   createdAt: number;
 }
 
