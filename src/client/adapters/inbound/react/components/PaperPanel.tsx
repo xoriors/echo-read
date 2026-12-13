@@ -12,6 +12,7 @@ import {
 import type { PaperChatTurn } from '../../../../../shared/domain/paperChat';
 import { ExternalLink, ToolbarButton } from './controls';
 import { HighlightedText } from './HighlightedText';
+import { InlineMarkdown } from './InlineMarkdown';
 import { CitationLink, Citations } from './papers/citations';
 import { PaperChat } from './papers/PaperChat';
 import { PaperFigures } from './papers/PaperFigures';
@@ -37,7 +38,7 @@ export interface ReadAlong {
   progress: number;
   highlight: boolean;
   tapToSeek: boolean;
-  textRef: RefObject<HTMLParagraphElement | null>;
+  textRef: RefObject<HTMLDivElement | null>;
   onSeekToCharacter: (characterIndex: number) => void;
 }
 
@@ -137,13 +138,13 @@ export function PaperPanel({
 
       <Layer title="TL;DR" layer="tldr" loadedLayer={loadedLayer} preparing={preparing} onListen={onListen}>
         <p className="text-fg font-medium leading-relaxed bg-raised/50 border-l-4 border-blue-500 rounded-r-lg p-4" style={bodyStyle}>
-          {brief.tldr}
+          <InlineMarkdown text={brief.tldr} />
         </p>
       </Layer>
 
       <Layer title="Summary" layer="summary" loadedLayer={loadedLayer} preparing={preparing} onListen={onListen}>
         <p className="text-secondary leading-relaxed" style={bodyStyle}>
-          {brief.summary}
+          <InlineMarkdown text={brief.summary} />
         </p>
       </Layer>
 
@@ -168,7 +169,7 @@ export function PaperPanel({
                 <ul className="list-disc pl-6 space-y-2 text-secondary" style={bodyStyle}>
                   {brief[group].map((point, index) => (
                     <li key={index}>
-                      {point.text} <Citations brief={brief} sectionIds={point.sectionIds} />
+                      <InlineMarkdown text={point.text} /> <Citations brief={brief} sectionIds={point.sectionIds} />
                     </li>
                   ))}
                 </ul>
@@ -192,7 +193,7 @@ export function PaperPanel({
                   <div className="px-4 pb-4 space-y-3">
                     <ul className="list-disc pl-6 space-y-1 text-secondary" style={bodyStyle}>
                       {note.points.map((point, pointIndex) => (
-                        <li key={pointIndex}>{point}</li>
+                        <li key={pointIndex}><InlineMarkdown text={point} /></li>
                       ))}
                     </ul>
                     {section && (
@@ -220,7 +221,7 @@ export function PaperPanel({
                 <div key={term.term}>
                   <dt className="font-semibold text-fg">{term.term}</dt>
                   <dd className="text-secondary">
-                    {term.definition}{' '}
+                    <InlineMarkdown text={term.definition} />{' '}
                     {section && <CitationLink href={section.url}>{section.number || section.title}</CitationLink>}
                   </dd>
                 </div>

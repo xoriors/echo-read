@@ -1,0 +1,67 @@
+/**
+ * Summaries arrive as Markdown. The reader sees structure, the narrator reads
+ * the plain text, and both are measured against the same string.
+ */
+import { parseInline, parseMarkdown, plainTextOf } from '../src/client/domain/markdown';
+import { splitIntoChunks } from '../src/client/domain/textChunker';
+
+const failures: string[] = [];
+const check = (ok: boolean, label: string): void => {
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}`);
+  if (!ok) failures.push(label);
+};
+
+const SUMMARY = `**Brief Summary:**
+Cloudflare has open-sourced Infire, its LLM inference engine written in Rust.
+
+**Key Topics Discussed:**
+- **Origin and Purpose of Infire:** Built in Rust to gain control over batching.
+- **Performance:** Beat *established* engines in \`high-concurrency\` benchmarks.
+
+### Key Takeaways
+1. Reference implementation, not a product.
+2. See [the post](https://blog.example.com/infire).`;
+
+const rich = parseMarkdown(SUMMARY);
+const spanText = (start: number, end: number): string => rich.plain.slice(start, end);
+
+check(!rich.plain.includes('**') && !rich.plain.includes('- ') && !rich.plain.includes('###'), 'no markup survives into the plain text');
+check(rich.plain.startsWith('Brief Summary:\nCloudflare'), 'the bold label keeps its own line');
+check(rich.blocks.map((block) => block.kind).join(',') === 'paragraph,paragraph,bullet,bullet,heading,ordered,ordered', 'blocks are read in order');
+
+const firstBullet = rich.blocks[2];
+check(firstBullet.spans[0].bold === true && spanText(firstBullet.spans[0].start, firstBullet.spans[0].end) === 'Origin and Purpose of Infire:', 'a bullet’s bold lead-in is bold');
+const performance = rich.blocks[3].spans;
+check(performance.some((span) => span.italic && spanText(span.start, span.end) === 'established'), 'single stars are italic');
+check(performance.some((span) => span.code && spanText(span.start, span.end) === 'high-concurrency'), 'backticks are code');
+check(rich.blocks[4].level === 3, 'a heading keeps its level');
+check(rich.blocks[5].number === 1 && rich.blocks[6].number === 2, 'numbered items keep their numbers');
+check(rich.blocks[6].spans.some((span) => span.href === 'https://blog.example.com/infire'), 'an https link is kept');
+
+// Every span indexes the plain text, and together they cover all of it but the block breaks.
+const covered = rich.blocks
+  .map((block) => block.spans.map((span) => spanText(span.start, span.end)).join(''))
+  .join('\n');
+check(covered === rich.plain, 'spans tile the plain text exactly');
+
+// Narration splits plain text on newlines, so headings and items are sentences of their own.
+const chunks = splitIntoChunks(rich.plain, { firstLength: 40, growth: 1, maxLength: 40 });
+check(!chunks.some((chunk) => chunk.includes('*')), 'nothing narrated is a star');
+
+// --- Safety --------------------------------------------------------------
+const hostile = parseMarkdown('[click](javascript:alert(1)) <img src=x onerror=alert(1)>');
+check(!hostile.blocks.some((block) => block.spans.some((span) => span.href)), 'a javascript: link is shown as text, not a link');
+check(hostile.plain.includes('<img src=x onerror=alert(1)>'), 'HTML is kept as literal text for React to escape');
+
+// --- Things that look like markup but are not ------------------------------
+check(plainTextOf('2 * 3 * 4 = 24') === '2 * 3 * 4 = 24', 'spaced stars in arithmetic stay');
+check(plainTextOf('call snake_case_name here') === 'call snake_case_name here', 'underscores inside words stay');
+check(plainTextOf('An ordinary paragraph.\nWith a second line.') === 'An ordinary paragraph.\nWith a second line.', 'plain prose comes back unchanged');
+check(plainTextOf('Price is \\*not\\* bold') === 'Price is *not* bold', 'escaped stars are literal');
+check(plainTextOf('```rust\nfn main() {}\n```') === 'fn main() {}', 'fenced code keeps its content');
+
+const inline = parseInline('Uses **LoRA** and `rank`');
+check(inline.plain === 'Uses LoRA and rank' && inline.spans.some((span) => span.bold), 'inline lines read bold and code');
+
+console.log(failures.length === 0 ? '\nDONE all passed' : `\nDONE ${failures.length} failed`);
+process.exit(failures.length === 0 ? 0 : 1);

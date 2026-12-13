@@ -10,6 +10,7 @@ import {
 } from '../../../../../../shared/domain/paperChat';
 import { usePaperChat } from '../../hooks/usePaperChat';
 import { LoaderIcon, PlayIcon } from '../icons';
+import { InlineMarkdown } from '../InlineMarkdown';
 import { Citations } from './citations';
 import { CODE_BLOCK_CLASS } from './DiagramSource';
 import { LazyDiagram } from './LazyDiagram';
@@ -250,7 +251,7 @@ function Cited({ brief, text }: { brief: PaperBrief; text: string }): React.JSX.
   return (
     <>
       {splitCitations(text).map((piece, index) => {
-        if ('text' in piece) return <React.Fragment key={index}>{piece.text}</React.Fragment>;
+        if ('text' in piece) return <InlineMarkdown key={index} text={piece.text} />;
         return <Citations key={index} brief={brief} sectionIds={piece.sectionIds} />;
       })}
     </>

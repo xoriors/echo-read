@@ -37,7 +37,7 @@ interface DocumentPanelProps {
   fontSize: number;
   shareableLink: string | null;
   linkCopied: boolean;
-  textRef: RefObject<HTMLParagraphElement | null>;
+  textRef: RefObject<HTMLDivElement | null>;
   onCopyLink: () => void;
   onSaveForLater: () => void;
   onDownload: () => void;
@@ -138,6 +138,7 @@ export function DocumentPanel({
       <HighlightedText
         ref={textRef}
         text={text}
+        markdown
         progress={progress}
         highlight={highlight}
         fontSize={fontSize}
