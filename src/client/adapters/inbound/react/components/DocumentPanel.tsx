@@ -104,7 +104,7 @@ export function DocumentPanel({
         <h2 className="text-3xl font-bold text-fg break-words">{documentTitle(kind, readMode)}</h2>
         <div className="flex flex-wrap gap-2 mt-1 sm:mt-0">
           {shareableLink && (
-            <ToolbarButton onClick={onCopyLink} title="Copy Link/Path" active={linkCopied}>
+            <ToolbarButton onClick={onCopyLink} title="Copy a link that opens this source in EchoRead" active={linkCopied}>
               <LinkIcon />
               <span>{linkCopied ? 'Copied!' : 'Copy Link'}</span>
             </ToolbarButton>

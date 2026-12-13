@@ -118,7 +118,7 @@ export function PaperPanel({
           <ListenButton layer="briefing" loadedLayer={loadedLayer} preparing={preparing} onListen={onListen} primary>
             Listen to briefing
           </ListenButton>
-          <ToolbarButton onClick={onCopyLink} title="Copy the arXiv link" active={linkCopied}>
+          <ToolbarButton onClick={onCopyLink} title="Copy a link that opens this paper in EchoRead" active={linkCopied}>
             <LinkIcon />
             <span>{linkCopied ? 'Copied!' : 'Copy Link'}</span>
           </ToolbarButton>

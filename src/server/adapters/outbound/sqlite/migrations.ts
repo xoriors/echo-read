@@ -273,6 +273,24 @@ export const MIGRATIONS: readonly Migration[] = [
       );
     `,
   },
+  {
+    id: 8,
+    name: 'processed_content_cache',
+    sql: `
+      -- Finished articles, PDFs, pasted texts and paper briefs, shared by
+      -- all users like video_analysis, so a shared link opens without a
+      -- model call. The key is built by the use case and carries the
+      -- read mode, a hash of the content where there is no address, and a
+      -- version, so a changed prompt stops finding the old rows.
+      CREATE TABLE processed_content (
+        kind        TEXT NOT NULL,
+        cache_key   TEXT NOT NULL,
+        value_json  TEXT NOT NULL,
+        created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+        PRIMARY KEY (kind, cache_key)
+      );
+    `,
+  },
 ];
 
 const LEDGER = `

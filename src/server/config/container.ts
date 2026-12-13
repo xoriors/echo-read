@@ -25,6 +25,7 @@ import { SqliteDatabaseProvider } from '../adapters/outbound/sqlite/sqliteDataba
 import { SqliteStudyRepository } from '../adapters/outbound/sqlite/sqliteStudyRepository';
 import { SqliteVideoAnalysisCache } from '../adapters/outbound/sqlite/sqliteVideoAnalysisCache';
 import { SqliteVideoChunkCache } from '../adapters/outbound/sqlite/sqliteVideoChunkCache';
+import { SqliteProcessedContentCache } from '../adapters/outbound/sqlite/sqliteProcessedContentCache';
 import { SponsorBlockSegmentSource } from '../adapters/outbound/sponsorblock/sponsorBlockSegmentSource';
 import { AskVideoUseCase } from '../application/usecases/askVideo';
 import { VideoJobs } from '../application/videoJobs';
@@ -137,11 +138,12 @@ export function createServerContainer(config: ServerConfig): ServerContainer {
 
   const studyRepository = new SqliteStudyRepository(database);
   const videoAnalysisCache = new SqliteVideoAnalysisCache(database);
+  const processedCache = new SqliteProcessedContentCache(database);
   const pushSender = new VapidPushSender(config.vapidPrivateKey, config.vapidSubject, logger);
 
   // One cache for every paper use case: a brief, then questions about it.
   const paperSource = new CachingPaperSource(new ArxivPaperSource(logger));
-  const briefPaper = new BriefPaperUseCase(paperSource, briefAnalyzer, logger);
+  const briefPaper = new BriefPaperUseCase(paperSource, briefAnalyzer, logger, undefined, processedCache);
   const askPaper = new AskPaperUseCase(paperSource, chatAnalyzer, logger, deepChatAnalyzer);
   const readingList = new SqliteReadingListRepository(database);
   const briefQueue = new PaperBriefQueue(readingList, briefPaper, pushSender, logger);
@@ -164,13 +166,13 @@ export function createServerContainer(config: ServerConfig): ServerContainer {
     logger,
     database,
     useCases: {
-      readArticle: new ReadArticleUseCase(articleFetcher, readingAnalyzer, logger),
+      readArticle: new ReadArticleUseCase(articleFetcher, readingAnalyzer, logger, processedCache),
       analyzeVideo,
       // Notes are asked as text with the chat model; the video itself with the model that analysed it.
       askVideo: new AskVideoUseCase(chatAnalyzer, readingAnalyzer, videoAnalysisCache, logger),
       videoJobs: new VideoJobs(analyzeVideo, logger),
-      summarizeText: new SummarizeTextUseCase(readingAnalyzer),
-      readPdf: new ReadPdfUseCase(readingAnalyzer),
+      summarizeText: new SummarizeTextUseCase(readingAnalyzer, processedCache, logger),
+      readPdf: new ReadPdfUseCase(readingAnalyzer, processedCache, logger),
       briefPaper,
       askPaper,
       paperFigures: new PaperFiguresUseCase(paperSource),
