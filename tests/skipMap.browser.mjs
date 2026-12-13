@@ -34,7 +34,7 @@ check(blocks[1].kind === 'sponsor', 'the second block is the sponsor');
 check(blocks[1].left === '10%' && blocks[1].width === '20%', 'and it sits from 1:00 to 3:00 of 10:00');
 
 const legend = await page.locator('li').allInnerTexts();
-check(legend.join(',') === 'Intro,Sponsor,Content,Outro', 'the legend lists each kind in the video once');
+check(legend.join(',') === 'intro / outro,sponsor / self-promo,content', 'the legend lists each kind in the video once');
 
 await browser.close();
 

@@ -10,6 +10,7 @@ import {
 } from '../../../../../shared/domain/videoNotes';
 import type { VideoChunkProgress } from '../../../../../shared/domain/videoJobs';
 import { FOLLOW_PAUSE_AFTER_SCROLL_MS, type ActiveNote } from '../../../../domain/videoFollow';
+import { NoteText } from './video/NoteText';
 
 interface VideoNotesViewProps {
   notes: VideoNotes;
@@ -46,20 +47,38 @@ export function VideoNotesView({
   const activeRef = useFollowAlong(active);
   const waiting = pending.filter((chunk) => chunk.state !== 'done');
 
+  const point = (item: VideoPoint, key: string, highlighted = false): React.JSX.Element => (
+    <li
+      key={key}
+      data-active={highlighted ? 'true' : undefined}
+      className={`flex gap-2 items-baseline rounded-md ${highlighted ? 'bg-blue-500/15 -mx-2 px-2 py-1' : ''}`}
+    >
+      {time(item.t)}
+      <div className="min-w-0 flex-1">
+        <p>
+          <NoteText text={item.text} />
+        </p>
+        {item.code && (
+          <figure className="mt-1.5">
+            <figcaption className="text-xs text-subtle mb-1">▣ Shown on screen</figcaption>
+            <pre className="er-codeblock">
+              <code>{item.code}</code>
+            </pre>
+          </figure>
+        )}
+      </div>
+    </li>
+  );
+
   return (
-    <div className="space-y-6 text-fg" style={{ fontSize: `${fontSize}px` }}>
+    <div className="space-y-5 text-fg leading-relaxed" style={{ fontSize: `${fontSize}px` }}>
       {notes.focus && (
-        <section aria-label="What you asked for" className="p-4 rounded-lg border border-blue-500/40 bg-blue-500/15">
-          <h3 className="text-xl font-semibold text-secondary mb-2">What you asked for: {notes.focus.goal}</h3>
+        <section aria-label="What you asked for" className="p-4 rounded-xl border border-purple-500/40 bg-purple-500/10">
+          <h3 className="font-semibold text-secondary mb-2">
+            🎯 Your goal: <span className="text-fg">“{notes.focus.goal}”</span>
+          </h3>
           {notes.focus.points.length > 0 ? (
-            <ul className="space-y-1">
-              {notes.focus.points.map((point, index) => (
-                <li key={`${point.t}-${index}`}>
-                  {time(point.t)}
-                  {point.text}
-                </li>
-              ))}
-            </ul>
+            <ul className="space-y-1.5">{notes.focus.points.map((item, index) => point(item, `${item.t}-${index}`))}</ul>
           ) : (
             <p className="text-muted">The video does not seem to cover this.</p>
           )}
@@ -67,15 +86,22 @@ export function VideoNotesView({
       )}
 
       {notes.tldr.length > 0 && (
-        <div className="p-4 bg-raised/50 rounded-lg border border-line-strong">
-          <h3 className="text-xl font-semibold text-secondary mb-2">TL;DR</h3>
-          <ul className="list-disc list-inside space-y-1">
+        <section aria-label="TL;DR">
+          <h3 className="font-semibold text-secondary mb-2">TL;DR</h3>
+          <ul className="space-y-1.5">
             {notes.tldr.map((line, index) => (
-              <li key={index}>{line}</li>
+              <li key={index} className="flex gap-2">
+                <span aria-hidden="true" className="text-subtle">•</span>
+                <span>
+                  <NoteText text={line} />
+                </span>
+              </li>
             ))}
           </ul>
-        </div>
+        </section>
       )}
+
+      {(notes.sections.length > 0 || waiting.length > 0) && <hr className="border-line" />}
 
       {notes.sections.map((section, sectionIndex) => {
         const isActive = active?.section === sectionIndex;
@@ -84,33 +110,31 @@ export function VideoNotesView({
             key={section.start}
             ref={isActive ? activeRef : undefined}
             data-active={isActive ? 'true' : undefined}
-            className={`space-y-2 rounded-lg transition-colors ${isActive ? 'bg-blue-500/15 ring-1 ring-blue-500/40 -mx-2 px-2 py-1' : ''}`}
+            className={`space-y-2 rounded-xl transition-colors ${isActive ? 'border border-blue-500/40 bg-blue-500/10 p-3 -mx-3' : ''}`}
           >
-            <h3 className="text-xl font-semibold text-secondary flex flex-wrap items-center gap-y-1">
+            <div className="flex flex-wrap items-center gap-2">
               {time(section.start)}
-              <span className="mr-3">{section.title}</span>
+              <h3 className="font-semibold text-fg mr-auto">{section.title}</h3>
+              {isActive && (
+                <span className="flex items-center gap-1 text-xs font-semibold tracking-wide text-blue-400">
+                  <span className="w-1.5 h-1.5 rounded-full bg-blue-400 animate-pulse" /> NOW PLAYING
+                </span>
+              )}
               {onPlaySection && (
                 <button
                   type="button"
                   onClick={() => onPlaySection(section.start, section.end)}
                   title={`Play ${formatTimestamp(section.start, withHours)}–${formatTimestamp(section.end, withHours)}`}
-                  className="text-sm font-normal px-2 py-0.5 rounded border border-line-strong text-muted hover:text-fg hover:bg-raised"
+                  className="text-xs px-2 py-1 rounded-md border border-line-strong text-secondary hover:text-fg hover:bg-raised"
                 >
                   ▶ Play section
                 </button>
               )}
-            </h3>
-            <ul className="space-y-1">
-              {section.points.map((point: VideoPoint, index) => (
-                <li
-                  key={`${point.t}-${index}`}
-                  data-active={isActive && active?.point === index ? 'true' : undefined}
-                  className={isActive && active?.point === index ? 'font-semibold' : undefined}
-                >
-                  {time(point.t)}
-                  {point.text}
-                </li>
-              ))}
+            </div>
+            <ul className="space-y-1.5">
+              {section.points.map((item, index) =>
+                point(item, `${item.t}-${index}`, isActive && active?.point === index),
+              )}
             </ul>
           </section>
         );
@@ -128,31 +152,34 @@ export function VideoNotesView({
       ))}
 
       {notes.resources.length > 0 && (
-        <section className="space-y-2">
-          <h3 className="text-xl font-semibold text-secondary">Resources</h3>
-          <ul className="space-y-1">
-            {notes.resources.map((resource, index) => {
-              const url = safeVideoResourceUrl(resource.url);
-              return (
-                <li key={`${resource.t}-${index}`}>
-                  {time(resource.t)}
-                  {url ? (
-                    <a
-                      href={url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-blue-400 hover:text-blue-300 hover:underline break-all"
-                    >
-                      {resource.label}
-                    </a>
-                  ) : (
-                    resource.label
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </section>
+        <>
+          <hr className="border-line" />
+          <section aria-label="Mentioned resources" className="space-y-2">
+            <h3 className="font-semibold text-secondary">🔗 Mentioned resources</h3>
+            <ul className="space-y-1.5">
+              {notes.resources.map((resource, index) => {
+                const url = safeVideoResourceUrl(resource.url);
+                return (
+                  <li key={`${resource.t}-${index}`} className="flex gap-2 items-baseline">
+                    {time(resource.t)}
+                    {url ? (
+                      <a
+                        href={url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-blue-400 hover:text-blue-300 hover:underline break-all"
+                      >
+                        {resource.label}
+                      </a>
+                    ) : (
+                      <span>{resource.label}</span>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        </>
       )}
     </div>
   );
@@ -211,7 +238,7 @@ export function Timestamp({ videoId, seconds, withHours, onSeek }: TimestampProp
         event.preventDefault();
         onSeek(seconds);
       }}
-      className="inline-block mr-3 px-2 py-0.5 rounded bg-raised font-mono text-sm text-blue-400 hover:text-blue-300 hover:underline"
+      className="shrink-0 inline-block px-1.5 py-0.5 rounded bg-blue-500/15 font-mono text-xs text-blue-400 hover:bg-blue-500/25 hover:text-blue-300"
     >
       {formatTimestamp(seconds, withHours)}
     </a>

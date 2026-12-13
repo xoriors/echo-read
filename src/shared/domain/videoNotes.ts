@@ -3,7 +3,39 @@ import type { VideoSegment, VideoVerdict } from './videoSegments';
 
 export interface VideoPoint {
   t: number;
+  /** May hold `code` in backticks, and end with "(opinion)". */
   text: string;
+  /** Code or a command shown on screen, verbatim, when the point is about it. */
+  code?: string;
+}
+
+/** A piece of note text: plain words, or code that was written in backticks. */
+export interface TextRun {
+  code: boolean;
+  text: string;
+}
+
+/** Splits note text at `backticks`; a lone backtick stays as plain text. */
+export function codeRuns(text: string): TextRun[] {
+  const runs: TextRun[] = [];
+  let last = 0;
+  for (const match of text.matchAll(/`([^`\n]+)`/g)) {
+    const at = match.index ?? 0;
+    if (at > last) runs.push({ code: false, text: text.slice(last, at) });
+    runs.push({ code: true, text: match[1] });
+    last = at + match[0].length;
+  }
+  if (last < text.length) runs.push({ code: false, text: text.slice(last) });
+  return runs;
+}
+
+/** The model marks the speaker's opinions with "(opinion)"; this takes the mark off. */
+export function splitOpinion(text: string): { text: string; opinion: boolean } {
+  const trailing = /\s*\(opinion\)\s*\.?\s*$/i.exec(text);
+  if (trailing) return { text: text.slice(0, trailing.index).trimEnd(), opinion: true };
+  const leading = /^\s*\(opinion\)\s*/i.exec(text);
+  if (leading) return { text: text.slice(leading[0].length), opinion: true };
+  return { text, opinion: false };
 }
 
 export interface VideoSection {
