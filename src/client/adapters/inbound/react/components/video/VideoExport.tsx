@@ -32,7 +32,7 @@ export function VideoExport({ tools }: { tools: VideoExportTools }): React.JSX.E
           🔖 Read later
         </button>
         {tools.onCopyLink && (
-          <button type="button" onClick={tools.onCopyLink} className={BUTTON}>
+          <button type="button" onClick={tools.onCopyLink} className={BUTTON} title="Copy a link that opens this video in EchoRead">
             🔗 {tools.linkCopied ? 'Copied!' : 'Copy link'}
           </button>
         )}
