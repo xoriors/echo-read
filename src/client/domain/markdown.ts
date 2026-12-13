@@ -228,10 +228,12 @@ class Builder {
         LINK.lastIndex = index;
         const match = LINK.exec(text);
         if (match) {
+          // Read before recursing: the label's own walk reuses the shared sticky regex.
+          const end = LINK.lastIndex;
           flush();
           const href = safeHref(match[2]);
           this.walk(match[1], href ? { ...marks, href } : marks, spans);
-          index = LINK.lastIndex;
+          index = end;
           continue;
         }
       }

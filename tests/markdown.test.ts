@@ -78,6 +78,9 @@ for (const [label, sample] of [['stars', '*a '], ['backticks', '``a `'], ['brack
   check((label === 'backticks' || parsed === big.trim()) && took < 1500, `70k stray ${label} parse in linear time (${Math.round(took)} ms)`);
 }
 
+const bracketed = parseMarkdown('[a[b](https://example.com) after');
+check(bracketed.plain === 'a[b after' && bracketed.blocks[0].spans[0].href === 'https://example.com', 'a bracket inside a link label does not loop');
+
 const inline = parseInline('Uses **LoRA** and `rank`');
 check(inline.plain === 'Uses LoRA and rank' && inline.spans.some((span) => span.bold), 'inline lines read bold and code');
 
