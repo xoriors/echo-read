@@ -52,11 +52,12 @@ export interface RichText {
   blocks: Block[];
 }
 
-const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
+/** A closing run of `#` is dropped only when a space sets it apart, so `# C#` keeps its `#`. */
+const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/;
 const BULLET = /^\s*[-*+•]\s+(.*)$/;
 const ORDERED = /^\s*(\d{1,9})[.)]\s+(.*)$/;
 const QUOTE = /^\s{0,3}>\s?(.*)$/;
-const FENCE = /^\s{0,3}(```|~~~)/;
+const FENCE = /^\s{0,3}(`{3,}|~{3,})/;
 const RULE = /^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/;
 
 /** Reads `source` as Markdown. Plain prose comes back as one paragraph per blank-line-separated run. */
@@ -78,7 +79,9 @@ export function parseMarkdown(source: string): RichText {
       flushParagraph();
       const code: string[] = [];
       index++;
-      while (index < lines.length && !lines[index].trimStart().startsWith(fence[1])) code.push(lines[index++]);
+      // Closed only by a run of the same character, at least as long, with nothing after it.
+      const closer = new RegExp(`^\\s{0,3}${fence[1][0] === '`' ? '`' : '~'}{${fence[1].length},}\\s*$`);
+      while (index < lines.length && !closer.test(lines[index])) code.push(lines[index++]);
       builder.block('code', code.join('\n'), { literal: true });
       continue;
     }
@@ -193,6 +196,7 @@ class Builder {
   }
 
   private walk(text: string, marks: InlineMarks, spans: InlineSpan[]): void {
+    const scan = new DelimiterIndex(text);
     let buffer = '';
     const flush = (): void => {
       this.emit(buffer, marks, spans);
@@ -201,39 +205,39 @@ class Builder {
 
     let index = 0;
     while (index < text.length) {
-      const rest = text.slice(index);
       const character = text[index];
 
       // A backslash makes the next punctuation literal.
-      if (character === '\\' && /^\\[\\`*_[\]()#+\-.!~>]/.test(rest)) {
+      if (character === '\\' && /[\\`*_[\]()#+\-.!~>]/.test(text[index + 1] ?? '')) {
         buffer += text[index + 1];
         index += 2;
         continue;
       }
 
       if (character === '`') {
-        const match = /^(`+)([\s\S]+?)\1(?!`)/.exec(rest);
-        if (match) {
+        const code = scan.codeAt(index);
+        if (code) {
           flush();
-          this.emit(match[2].replace(/^ (.+) $/, '$1'), { ...marks, code: true }, spans);
-          index += match[0].length;
+          this.emit(code.inner.replace(/^ (.+) $/, '$1'), { ...marks, code: true }, spans);
+          index = code.end;
           continue;
         }
       }
 
       if (character === '[') {
-        const match = /^\[([^\]]+)\]\(\s*<?([^\s)>]+)>?(?:\s+"[^"]*")?\s*\)/.exec(rest);
+        LINK.lastIndex = index;
+        const match = LINK.exec(text);
         if (match) {
           flush();
           const href = safeHref(match[2]);
           this.walk(match[1], href ? { ...marks, href } : marks, spans);
-          index += match[0].length;
+          index = LINK.lastIndex;
           continue;
         }
       }
 
       if (character === '*' || character === '_') {
-        const delimited = emphasisAt(text, index);
+        const delimited = scan.emphasisAt(index);
         if (delimited) {
           flush();
           const strong = delimited.size >= 2;
@@ -244,6 +248,12 @@ class Builder {
           index = delimited.end;
           continue;
         }
+        // An opener that matched nothing is text, and so is the rest of its run.
+        let run = 1;
+        while (text[index + run] === character) run++;
+        buffer += character.repeat(run);
+        index += run;
+        continue;
       }
 
       buffer += character;
@@ -255,35 +265,109 @@ class Builder {
 }
 
 /**
- * Emphasis opening at `index`: `*x*`, `**x**`, `***x***` or the `_` forms.
- *
- * The opener must be followed by a non-space and the closer preceded by one,
- * which keeps `2 * 3 * 4` and a lone bullet-like star as text. Underscores
- * also need a word boundary outside them, so `snake_case_name` stays intact.
+ * `[label](url)`, sticky so it is tried exactly where the scan stands. The
+ * label and URL are bounded so a page of unclosed brackets stays linear, and
+ * the URL may hold one level of balanced parentheses, as Wikipedia's do.
  */
-function emphasisAt(text: string, index: number): { size: number; inner: string; end: number } | null {
-  const marker = text[index];
-  let size = 0;
-  while (text[index + size] === marker && size < 3) size++;
+const LINK = /\[([^\]\n]{1,500})\]\(\s*<?((?:[^\s()<>]|\([^\s()<>]*\)){1,2048})>?(?:\s+"[^"]*")?\s*\)/y;
 
-  const after = text[index + size];
-  if (after === undefined || /\s/.test(after)) return null;
-  if (marker === '_' && index > 0 && /[\p{L}\p{N}]/u.test(text[index - 1])) return null;
+const isWord = (character: string | undefined): boolean => character !== undefined && /[\p{L}\p{N}]/u.test(character);
+const isSpace = (character: string | undefined): boolean => character === undefined || /\s/.test(character);
 
-  const closer = marker.repeat(size);
-  let search = index + size + 1;
-  while (search <= text.length - size) {
-    const found = text.indexOf(closer, search);
-    if (found < 0) return null;
-    const before = text[found - 1];
-    const beyond = text[found + size];
-    const wordAfter = beyond !== undefined && /[\p{L}\p{N}]/u.test(beyond);
-    if (!/\s/.test(before) && beyond !== marker && !(marker === '_' && wordAfter)) {
-      return { size, inner: text.slice(index + size, found), end: found + size };
-    }
-    search = found + 1;
+/**
+ * Where the closing delimiters of one piece of text are, found once.
+ *
+ * Whether a run can close emphasis depends only on the characters around it,
+ * never on the opener, so every candidate is listed in one pass and each
+ * opener finds its closer by binary search. Scanning forward from each opener
+ * instead is quadratic on text full of stray stars, and pasted text can be
+ * hundreds of thousands of characters.
+ */
+class DelimiterIndex {
+  private readonly closers = new Map<string, number[]>();
+  private codeRuns: Map<number, number[]> | null = null;
+
+  constructor(private readonly text: string) {}
+
+  /**
+   * Emphasis opening at `index`: `*x*`, `**x**`, `***x***` or the `_` forms.
+   *
+   * The opener must be followed by a non-space and the closer preceded by one,
+   * which keeps `2 * 3 * 4` and a lone star as text. A single star or any
+   * underscore also needs a word boundary outside it, so `2*3*4` and
+   * `snake_case_name` stay as written.
+   */
+  emphasisAt(index: number): { size: number; inner: string; end: number } | null {
+    const { text } = this;
+    const marker = text[index];
+    let size = 0;
+    while (text[index + size] === marker && size < 3) size++;
+
+    if (isSpace(text[index + size])) return null;
+    if (index > 0 && text[index - 1] === marker) return null;
+    if ((marker === '_' || size === 1) && isWord(text[index - 1])) return null;
+
+    const found = firstAtLeast(this.closersFor(marker, size), index + size + 1);
+    if (found === null) return null;
+    return { size, inner: text.slice(index + size, found), end: found + size };
   }
-  return null;
+
+  /** An inline code span opening at `index`: closed by a run of exactly as many backticks. */
+  codeAt(index: number): { inner: string; end: number } | null {
+    const { text } = this;
+    if (index > 0 && text[index - 1] === '`') return null;
+    let size = 0;
+    while (text[index + size] === '`') size++;
+    const found = firstAtLeast(this.codeRunsOf(size), index + size + 1);
+    if (found === null) return null;
+    return { inner: text.slice(index + size, found), end: found + size };
+  }
+
+  private closersFor(marker: string, size: number): number[] {
+    const key = marker.repeat(size);
+    let positions = this.closers.get(key);
+    if (positions) return positions;
+
+    positions = [];
+    const { text } = this;
+    for (let at = text.indexOf(key, 1); at >= 0; at = text.indexOf(key, at + 1)) {
+      if (isSpace(text[at - 1])) continue;
+      // Part of a longer run: `*a **b** c*` closes on its last star, not inside `**`.
+      if (text[at - 1] === marker || text[at + size] === marker) continue;
+      if ((marker === '_' || size === 1) && isWord(text[at + size])) continue;
+      positions.push(at);
+    }
+    this.closers.set(key, positions);
+    return positions;
+  }
+
+  private codeRunsOf(size: number): number[] {
+    if (!this.codeRuns) {
+      this.codeRuns = new Map();
+      const { text } = this;
+      for (let at = text.indexOf('`'); at >= 0; ) {
+        let run = 0;
+        while (text[at + run] === '`') run++;
+        const list = this.codeRuns.get(run) ?? [];
+        list.push(at);
+        this.codeRuns.set(run, list);
+        at = text.indexOf('`', at + run);
+      }
+    }
+    return this.codeRuns.get(size) ?? [];
+  }
+}
+
+/** The first value in sorted `values` that is at least `floor`, or null. */
+function firstAtLeast(values: number[], floor: number): number | null {
+  let low = 0;
+  let high = values.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (values[middle] < floor) low = middle + 1;
+    else high = middle;
+  }
+  return low < values.length ? values[low] : null;
 }
 
 function safeHref(url: string): string | null {

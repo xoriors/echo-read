@@ -10,7 +10,7 @@ import {
 } from '../../../../../../shared/domain/paperChat';
 import { usePaperChat } from '../../hooks/usePaperChat';
 import { LoaderIcon, PlayIcon } from '../icons';
-import { InlineMarkdown } from '../InlineMarkdown';
+import { InlineMarkdown, inlineToken } from '../InlineMarkdown';
 import { Citations } from './citations';
 import { CODE_BLOCK_CLASS } from './DiagramSource';
 import { LazyDiagram } from './LazyDiagram';
@@ -247,15 +247,20 @@ function AnswerText({ brief, text }: { brief: PaperBrief; text: string }): React
   );
 }
 
+/**
+ * Text with its citations as links. Each citation stands in the text as one
+ * placeholder character, so emphasis around it (`**result [S3]**`) still reads.
+ */
 function Cited({ brief, text }: { brief: PaperBrief; text: string }): React.JSX.Element {
-  return (
-    <>
-      {splitCitations(text).map((piece, index) => {
-        if ('text' in piece) return <InlineMarkdown key={index} text={piece.text} />;
-        return <Citations key={index} brief={brief} sectionIds={piece.sectionIds} />;
-      })}
-    </>
-  );
+  const tokens: React.ReactNode[] = [];
+  const marked = splitCitations(text)
+    .map((piece) => {
+      if ('text' in piece) return piece.text;
+      tokens.push(<Citations key={tokens.length} brief={brief} sectionIds={piece.sectionIds} />);
+      return inlineToken(tokens.length - 1);
+    })
+    .join('');
+  return <InlineMarkdown text={marked} tokens={tokens} />;
 }
 
 function Chip({ onClick, disabled, children }: { onClick: () => void; disabled: boolean; children: ReactNode }): React.JSX.Element {

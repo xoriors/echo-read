@@ -60,6 +60,24 @@ check(plainTextOf('An ordinary paragraph.\nWith a second line.') === 'An ordinar
 check(plainTextOf('Price is \\*not\\* bold') === 'Price is *not* bold', 'escaped stars are literal');
 check(plainTextOf('```rust\nfn main() {}\n```') === 'fn main() {}', 'fenced code keeps its content');
 
+check(plainTextOf('2*3*4 = 24') === '2*3*4 = 24', 'unspaced stars in arithmetic stay');
+check(plainTextOf('# C#') === 'C#' && plainTextOf('## Topic ##') === 'Topic', 'a heading keeps a # that is part of a word');
+check(plainTextOf('````\n```not a close\n````') === '```not a close', 'a longer fence is closed only by an equal fence');
+const wiki = parseMarkdown('[C](https://en.wikipedia.org/wiki/C_(programming_language)) here');
+check(wiki.plain === 'C here' && wiki.blocks[0].spans[0].href === 'https://en.wikipedia.org/wiki/C_(programming_language)', 'links keep balanced parentheses');
+const nested = parseMarkdown('*a **b** c*');
+check(nested.plain === 'a b c' && nested.blocks[0].spans.some((span) => span.bold && span.italic), 'bold nests inside italics');
+
+// Stray delimiters in a long paste must not go quadratic.
+for (const [label, sample] of [['stars', '*a '], ['backticks', '``a `'], ['brackets', '[a ']] as const) {
+  const big = sample.repeat(70_000);
+  const started = Date.now();
+  const parsed = plainTextOf(big);
+  const took = Date.now() - started;
+  // Backticks pair up into code spans, which is right; the others stay as typed.
+  check((label === 'backticks' || parsed === big.trim()) && took < 1500, `70k stray ${label} parse in linear time (${Math.round(took)} ms)`);
+}
+
 const inline = parseInline('Uses **LoRA** and `rank`');
 check(inline.plain === 'Uses LoRA and rank' && inline.spans.some((span) => span.bold), 'inline lines read bold and code');
 
