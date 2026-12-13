@@ -271,8 +271,9 @@ export default function App(): React.JSX.Element {
       // to go, but nothing speaks until the reader asks.
       if (paper) {
         setStatus('');
-        holdPaper({ kind: 'layer', layer: 'briefing', script: loaded.text }, false);
-        await player.load(loaded.text, { autoplay: false });
+        const script = plainTextOf(loaded.text);
+        holdPaper({ kind: 'layer', layer: 'briefing', script }, false);
+        await player.load(script, { autoplay: false });
         return;
       }
 
@@ -429,8 +430,9 @@ export default function App(): React.JSX.Element {
         paper: brief,
       });
       showInAddressBar({ kind: 'paper', src: brief.paper.absUrl });
-      holdPaper({ kind: 'layer', layer: 'briefing', script: text }, false);
-      await player.load(text, { autoplay: false });
+      const script = plainTextOf(text);
+      holdPaper({ kind: 'layer', layer: 'briefing', script }, false);
+      await player.load(script, { autoplay: false });
       document.querySelector('article[aria-label="Paper brief"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     },
     [holdPaper, libraryService, player],
@@ -485,8 +487,9 @@ export default function App(): React.JSX.Element {
         // Nothing plays, so whatever the previous document's player last
         // announced must not stay on screen.
         setStatus('');
-        holdPaper({ kind: 'layer', layer: 'briefing', script: entry.text }, false);
-        await player.load(entry.text, { autoplay: false });
+        const script = plainTextOf(entry.text);
+        holdPaper({ kind: 'layer', layer: 'briefing', script }, false);
+        await player.load(script, { autoplay: false });
         return;
       }
 
@@ -515,7 +518,8 @@ export default function App(): React.JSX.Element {
     async (layer: BriefLayer) => {
       if (!openDocument?.paper) return;
       setError(null);
-      const script = briefingScript(openDocument.paper, layer);
+      // Briefs are meant to be plain, but a stray `**` must not be shown or spoken.
+      const script = plainTextOf(briefingScript(openDocument.paper, layer));
       holdPaper({ kind: 'layer', layer, script }, true);
       setStatus('Generating audio...');
       await player.load(script);
@@ -527,7 +531,7 @@ export default function App(): React.JSX.Element {
     async (turn: PaperChatTurn) => {
       if (!openDocument?.paper) return;
       setError(null);
-      const script = chatAnswerScript(turn);
+      const script = plainTextOf(chatAnswerScript(turn));
       holdPaper({ kind: 'answer', turn, script }, true);
       setStatus('Generating audio...');
       await player.load(script);
