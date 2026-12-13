@@ -153,7 +153,8 @@ class RecordingLogger implements Logger {
   check(cache.saved.get(`${VIDEO_ID}:${VIDEO_PROMPT_VERSION}`)?.model === 'gemini-test', 'together with the model that wrote it');
   const second = await useCase.execute({ url: LINK });
   check(analyzer.calls === 1, 'the second request does not ask the model again');
-  check(JSON.stringify(second) === JSON.stringify(first), 'and returns the same analysis');
+  check(JSON.stringify(second.notes) === JSON.stringify(first.notes) && second.text === first.text, 'and returns the same analysis');
+  check(first.cached === false && second.cached === true, 'and says it came from the cache');
   check(logger.messages.includes('Video analysis served from cache'), 'and says in the log that it was a cache hit');
   await useCase.execute({ url: SHORT_LINK });
   check(analyzer.calls === 1, 'a different link to the same video is a hit too');

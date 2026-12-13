@@ -12,6 +12,11 @@ import { LocalStorageLibraryRepository } from '../adapters/outbound/storage/loca
 import { LocalStoragePaperChatRepository } from '../adapters/outbound/storage/localStoragePaperChatRepository';
 import { LocalStoragePaperDeckRepository } from '../adapters/outbound/storage/localStoragePaperDeckRepository';
 import { LocalStorageVolumeRepository } from '../adapters/outbound/storage/localStorageVolumeRepository';
+import { LocalStorageVideoQaRepository } from '../adapters/outbound/storage/localStorageVideoQaRepository';
+import { createYoutubePlayer } from '../adapters/outbound/video/youtubeIframePlayer';
+import type { VideoQuestionGateway } from '../application/ports/contentGateway';
+import type { VideoPlayerFactory } from '../application/ports/videoPlayer';
+import type { VideoQaRepository } from '../application/ports/videoQaRepository';
 import { CardSpeaker } from '../application/cardSpeaker';
 import { NarrationPlayer } from '../application/narrationPlayer';
 import { VolumeControl } from '../application/volumeControl';
@@ -42,6 +47,12 @@ export interface AppContainer {
   voices: readonly string[];
   /** Speech on its own, for voicing a paper's explainer video. */
   speech: SpeechGateway;
+  /** Questions about an analysed video. */
+  videoQuestions: VideoQuestionGateway;
+  /** Questions asked about videos, kept between visits. */
+  videoQa: VideoQaRepository;
+  /** The embedded player the notes' times play in. */
+  createVideoPlayer: VideoPlayerFactory;
 }
 
 /**
@@ -72,8 +83,13 @@ export function createAppContainer(): AppContainer {
     defaultVoice: DEFAULT_VOICE,
   });
 
+  const contentGateway = new HttpContentGateway(api);
+
   return {
-    loadContent: new LoadContentUseCase(new HttpContentGateway(api), status),
+    loadContent: new LoadContentUseCase(contentGateway, status),
+    videoQuestions: contentGateway,
+    videoQa: new LocalStorageVideoQaRepository(),
+    createVideoPlayer: createYoutubePlayer,
     study: new ManageStudyUseCase(new HttpStudyGateway(api), status),
     cardSpeaker: new CardSpeaker(speech, cardAudio, status, DEFAULT_VOICE),
     player,

@@ -13,6 +13,20 @@ Articles, pasted text, PDFs (whole, or a page/chapter range) and YouTube videos
 can all be turned into narrated audio, in full or as a short or in-depth
 summary.
 
+YouTube videos become **video notes**, written from the video itself so you
+rarely need to watch it: every section and point has a timestamp, and a click
+plays that moment in a mini-player pinned to the corner (▶ **Play section**
+plays one section and stops; the playing section is highlighted as it goes).
+A **verdict** and **skip map** show how much of the video matters, using
+SponsorBlock's crowd-sourced segments where they exist, with an optional
+auto-skip of intros, sponsors and filler. Say what you want from the video
+(*"just the pricing"*) and that comes first, in full; **Ask the video** answers
+follow-up questions with cited timestamps, from the notes when they cover it
+and from the video otherwise. Long videos (podcasts, lectures) are analysed in
+parts, by chapter when the uploader wrote them, and the notes fill in as each
+part finishes. Notes are cached per video (**Re-analyze** asks again) and export
+as **Markdown** with timestamp links for Obsidian or Notion.
+
 Research papers get their own **Paper** tab: paste an arXiv link (or an
 alphaXiv / Hugging Face Papers link, or a bare id like `2512.24601`) and get a
 layered brief — TL;DR, summary, section-by-section notes, then lessons,
@@ -63,6 +77,7 @@ the environment, so CI and hosting platforms can inject them without a file.
 | `GEMINI_TEXT_MODELS` | no | One chain for every text job that has no job-specific override |
 | `GEMINI_TTS_MODELS` | no | Model chain for narration |
 | `GEMINI_DEEP_MODELS` | no | The `DEEP` job: "Think harder" in the paper chat, at high effort (default `gemini-4-argon`, then Hydrogen and the 3.x Flash chain; Argon needs billing on the key; like every job, it falls back to `GEMINI_TEXT_MODELS` when that is set) |
+| `YOUTUBE_API_KEY` | no | YouTube Data API: a video's real length, chapters and channel. Without it, long videos are analysed in one request and times are checked against the notes alone |
 | `BROWSERLESS_API_KEY` | no | Remote-browser fallback for pages that need JavaScript to render |
 | `PORT` | no | Defaults to `3000` |
 

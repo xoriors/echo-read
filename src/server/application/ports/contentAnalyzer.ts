@@ -14,6 +14,13 @@ export interface AnalysisRequest {
 
   /** link of a public youtube video, gemini opens it by itself */
   videoUrl?: string;
+  /** Only this part of the video, in seconds from the start. */
+  videoClip?: { start: number; end: number };
+  /**
+   * How closely to look at the video. `low` is about a third of the tokens
+   * per second and fewer frames: fine for talking heads, poor for slides or code.
+   */
+  videoDetail?: VideoDetail;
 
   /** Let the model consult the live web and report what it grounded on. */
   useWebSearch?: boolean;
@@ -31,6 +38,9 @@ export interface AnalysisRequest {
    */
   thinking?: ThinkingEffort;
 }
+
+/** How closely the model looks at a video. */
+export type VideoDetail = 'low' | 'default';
 
 /** Reasoning effort, cheapest first. */
 export type ThinkingEffort = 'minimal' | 'low' | 'medium' | 'high';

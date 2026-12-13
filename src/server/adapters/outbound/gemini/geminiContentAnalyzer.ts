@@ -1,4 +1,4 @@
-import { ThinkingLevel, type Part } from '@google/genai';
+import { MediaResolution, ThinkingLevel, type Part } from '@google/genai';
 
 import { dedupeSources, groundingSourceOf, type GroundingSource } from '../../../../shared/domain/groundingSource';
 import type {
@@ -35,6 +35,8 @@ export class GeminiContentAnalyzer implements ContentAnalyzer {
     prompt,
     attachments = [],
     videoUrl,
+    videoClip,
+    videoDetail = 'default',
     useWebSearch = false,
     responseSchema,
     thinking = this.thinking,
@@ -47,7 +49,7 @@ export class GeminiContentAnalyzer implements ContentAnalyzer {
       operation: async (model) => {
         // The video goes first, then the files, then the question.
         const parts: Part[] = [
-          ...(videoUrl ? [{ fileData: { fileUri: videoUrl } }] : []),
+          ...(videoUrl ? [videoPart(videoUrl, videoClip, videoDetail)] : []),
           ...attachments.map(({ mimeType, data }) => ({ inlineData: { mimeType, data } })),
           { text: prompt.userPrompt },
         ];
@@ -57,6 +59,7 @@ export class GeminiContentAnalyzer implements ContentAnalyzer {
             contents: { parts },
             config: {
               systemInstruction: prompt.systemInstruction,
+              ...(videoUrl && videoDetail === 'low' ? { mediaResolution: MediaResolution.MEDIA_RESOLUTION_LOW } : {}),
               ...(useWebSearch ? { tools: [{ googleSearch: {} }] } : {}),
               // Search and structured output are mutually exclusive in the API,
               // and nothing needs both: grounding is for prose, schemas are for
@@ -95,6 +98,18 @@ export class GeminiContentAnalyzer implements ContentAnalyzer {
       },
     });
   }
+}
+
+/** Frames per second sent for a low-detail video; talking heads lose little. */
+const LOW_DETAIL_FPS = 0.5;
+
+/** A YouTube video, optionally clipped to a part and sampled less often. */
+function videoPart(fileUri: string, clip: AnalysisRequest['videoClip'], detail: 'low' | 'default'): Part {
+  const metadata = {
+    ...(clip ? { startOffset: `${Math.floor(clip.start)}s`, endOffset: `${Math.ceil(clip.end)}s` } : {}),
+    ...(detail === 'low' ? { fps: LOW_DETAIL_FPS } : {}),
+  };
+  return Object.keys(metadata).length > 0 ? { fileData: { fileUri }, videoMetadata: metadata } : { fileData: { fileUri } };
 }
 
 const THINKING_LEVEL: Record<ThinkingEffort, ThinkingLevel> = {

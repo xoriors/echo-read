@@ -253,6 +253,26 @@ export const MIGRATIONS: readonly Migration[] = [
       );
     `,
   },
+  {
+    id: 7,
+    name: 'video_chunk_cache',
+    sql: `
+      -- A long video is analysed in parts. Each finished part is kept, so a
+      -- crash or redeploy half way resumes with the missing parts only.
+      -- video_id is the same cache key as in video_analysis: the video id,
+      -- or the id with the reader's goal hashed onto it.
+      CREATE TABLE video_chunk (
+        video_id        TEXT NOT NULL,
+        prompt_version  INTEGER NOT NULL,
+        start_s         INTEGER NOT NULL,
+        end_s           INTEGER NOT NULL,
+        model           TEXT NOT NULL,
+        notes_json      TEXT NOT NULL,
+        created_at      TEXT NOT NULL DEFAULT (datetime('now')),
+        PRIMARY KEY (video_id, prompt_version, start_s, end_s)
+      );
+    `,
+  },
 ];
 
 const LEDGER = `

@@ -1,4 +1,5 @@
 import { notesLength, safeVideoResourceUrl, type VideoNotes, type VideoSection } from '../../shared/domain/videoNotes';
+import { cleanSegments, cleanVerdict } from './skipMapValidation';
 
 const MAX_TLDR = 3;
 
@@ -62,5 +63,17 @@ export function cleanVideoNotes(notes: VideoNotes, duration: number | null): Vid
         url: safeVideoResourceUrl(resource.url),
       }))
       .filter((resource) => resource.label !== ''),
+    segments: cleanSegments(notes.segments ?? [], limit),
+    verdict: notes.verdict ? cleanVerdict({ ...notes.verdict, reason: cleanVideoText(notes.verdict.reason) }, limit) : null,
+    focus: notes.focus
+      ? {
+          goal: notes.focus.goal.trim(),
+          points: notes.focus.points
+            .filter((point) => Number.isFinite(point.t))
+            .map((point) => ({ t: clampTime(point.t, limit), text: cleanVideoText(point.text) }))
+            .filter((point) => point.text !== '')
+            .sort((a, b) => a.t - b.t),
+        }
+      : null,
   };
 }

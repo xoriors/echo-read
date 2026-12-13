@@ -17,6 +17,8 @@ export interface ContentFormController {
   setReadMode(readMode: DocumentMode): void;
   setUrl(url: string): void;
   setPastedText(text: string): void;
+  setVideoGoal(goal: string): void;
+  setVideoDetail(detail: ContentForm['videoDetail']): void;
   updatePdf(changes: Partial<PdfForm>): void;
   setPdfFile(file: File | null): void;
   reset(): void;
@@ -63,6 +65,8 @@ export function useContentForm(): ContentFormController {
     setReadMode: useCallback((readMode: DocumentMode) => patch({ readMode }), [patch]),
     setUrl: useCallback((url: string) => patch({ url }), [patch]),
     setPastedText: useCallback((pastedText: string) => patch({ pastedText }), [patch]),
+    setVideoGoal: useCallback((videoGoal: string) => patch({ videoGoal }), [patch]),
+    setVideoDetail: useCallback((videoDetail: ContentForm['videoDetail']) => patch({ videoDetail }), [patch]),
     updatePdf,
     setPdfFile,
     reset,

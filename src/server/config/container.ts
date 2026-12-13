@@ -24,6 +24,10 @@ import { migrate } from '../adapters/outbound/sqlite/migrations';
 import { SqliteDatabaseProvider } from '../adapters/outbound/sqlite/sqliteDatabase';
 import { SqliteStudyRepository } from '../adapters/outbound/sqlite/sqliteStudyRepository';
 import { SqliteVideoAnalysisCache } from '../adapters/outbound/sqlite/sqliteVideoAnalysisCache';
+import { SqliteVideoChunkCache } from '../adapters/outbound/sqlite/sqliteVideoChunkCache';
+import { SponsorBlockSegmentSource } from '../adapters/outbound/sponsorblock/sponsorBlockSegmentSource';
+import { AskVideoUseCase } from '../application/usecases/askVideo';
+import { VideoJobs } from '../application/videoJobs';
 import { YoutubeDurationFetcher } from '../adapters/outbound/youtube/youtubeDurationFetcher';
 import type { Logger } from '../application/ports/logger';
 import { AskPaperUseCase } from '../application/usecases/askPaper';
@@ -51,6 +55,8 @@ export interface ServerContainer {
   useCases: {
     readArticle: ReadArticleUseCase;
     analyzeVideo: AnalyzeVideoUseCase;
+    askVideo: AskVideoUseCase;
+    videoJobs: VideoJobs;
     summarizeText: SummarizeTextUseCase;
     readPdf: ReadPdfUseCase;
     briefPaper: BriefPaperUseCase;
@@ -140,18 +146,29 @@ export function createServerContainer(config: ServerConfig): ServerContainer {
   const readingList = new SqliteReadingListRepository(database);
   const briefQueue = new PaperBriefQueue(readingList, briefPaper, pushSender, logger);
 
+  const analyzeVideo = new AnalyzeVideoUseCase(
+    readingAnalyzer,
+    videoAnalysisCache,
+    new YoutubeTitleFetcher(logger),
+    new YoutubeDurationFetcher(config.youtubeApiKey, logger),
+    logger,
+    {
+      sponsorSegments: new SponsorBlockSegmentSource(logger),
+      chunkCache: new SqliteVideoChunkCache(database),
+      // The summary of a long video's parts is a short text job.
+      reducer: readingAnalyzer,
+    },
+  );
+
   return {
     logger,
     database,
     useCases: {
       readArticle: new ReadArticleUseCase(articleFetcher, readingAnalyzer, logger),
-      analyzeVideo: new AnalyzeVideoUseCase(
-        readingAnalyzer,
-        videoAnalysisCache,
-        new YoutubeTitleFetcher(logger),
-        new YoutubeDurationFetcher(config.youtubeApiKey, logger),
-        logger,
-      ),
+      analyzeVideo,
+      // Notes are asked as text with the chat model; the video itself with the model that analysed it.
+      askVideo: new AskVideoUseCase(chatAnalyzer, readingAnalyzer, videoAnalysisCache, logger),
+      videoJobs: new VideoJobs(analyzeVideo, logger),
       summarizeText: new SummarizeTextUseCase(readingAnalyzer),
       readPdf: new ReadPdfUseCase(readingAnalyzer),
       briefPaper,

@@ -36,7 +36,7 @@ try {
   const request = requests[0];
   const url = new URL(request.url);
   check(url.origin + url.pathname === 'https://www.googleapis.com/youtube/v3/videos', 'the YouTube endpoint is fixed');
-  check(url.searchParams.get('part') === 'contentDetails' && url.searchParams.get('id') === videoId, 'the requested video ID is sent');
+  check(url.searchParams.get('part') === 'contentDetails,snippet' && url.searchParams.get('id') === videoId, 'the requested video ID is sent');
   check(!url.searchParams.has('key') && !url.href.includes(key), 'the key stays out of URLs');
   check(request.headers.get('x-goog-api-key') === key, 'the key is sent in the header');
   check(request.redirect === 'error', 'the request cannot forward its key on a redirect');

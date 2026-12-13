@@ -1,6 +1,7 @@
 import type { SourceKind } from '../../shared/domain/contentSource';
 import type { GroundingSource } from '../../shared/domain/groundingSource';
 import type { PaperBrief } from '../../shared/domain/paperBrief';
+import type { OpenVideo } from './videoDocument';
 
 /** Something the reader already opened, kept so they can return to it. */
 export interface LibraryEntry {
@@ -16,6 +17,8 @@ export interface LibraryEntry {
   videoSource: GroundingSource | null;
   /** Kept whole, so reopening a paper shows its brief without another model call. */
   paper?: PaperBrief;
+  /** Kept whole, so reopening a video shows its notes, player and questions. */
+  video?: OpenVideo;
   createdAt: number;
 }
 
@@ -43,8 +46,16 @@ export function recordInHistory(state: LibraryState, entry: LibraryEntry): Libra
   return { ...state, history: [entry, ...state.history].slice(0, HISTORY_LIMIT) };
 }
 
-/** Saving the same article twice is a no-op rather than a duplicate row. */
+/**
+ * Saving the same article twice is not a duplicate row. A video saved again
+ * after Re-analyze replaces its saved notes, keeping its place in the list.
+ */
 export function saveForLater(state: LibraryState, entry: LibraryEntry): LibraryState {
-  if (state.readLater.some((saved) => isSameMaterial(saved, entry))) return state;
-  return { ...state, readLater: [entry, ...state.readLater] };
+  const index = state.readLater.findIndex((saved) => isSameMaterial(saved, entry));
+  if (index === -1) return { ...state, readLater: [entry, ...state.readLater] };
+  const saved = state.readLater[index];
+  if (!entry.video || saved.video?.analyzedAt === entry.video.analyzedAt) return state;
+  const readLater = [...state.readLater];
+  readLater[index] = { ...saved, text: entry.text, video: entry.video };
+  return { ...state, readLater };
 }

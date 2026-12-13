@@ -1,4 +1,5 @@
 // notes made from a video, every time is in seconds from the start
+import type { VideoSegment, VideoVerdict } from './videoSegments';
 
 export interface VideoPoint {
   t: number;
@@ -18,6 +19,12 @@ export interface VideoResource {
   url?: string;
 }
 
+/** What the reader said they want from the video, answered first and in full. */
+export interface VideoFocus {
+  goal: string;
+  points: VideoPoint[];
+}
+
 export interface VideoNotes {
   title: string;
   // three bullets at most
@@ -25,6 +32,12 @@ export interface VideoNotes {
   sections: VideoSection[];
   // tools, books, papers or links the video mentions
   resources: VideoResource[];
+  /** Set only when the reader gave a goal. */
+  focus?: VideoFocus | null;
+  /** Whether the video is worth watching, and which parts. */
+  verdict?: VideoVerdict | null;
+  /** The whole video split into content and skippable parts. */
+  segments?: VideoSegment[];
 }
 
 // 742 seconds becomes 12:22, or 0:12:22 when the video is an hour or longer
@@ -96,6 +109,15 @@ export function notesLength(notes: VideoNotes): number {
   }
   for (const resource of notes.resources) {
     consider(resource.t);
+  }
+  for (const point of notes.focus?.points ?? []) {
+    consider(point.t);
+  }
+  for (const segment of notes.segments ?? []) {
+    consider(segment.end);
+  }
+  for (const range of notes.verdict?.watchOnly ?? []) {
+    consider(range.end);
   }
 
   return biggest;

@@ -34,6 +34,26 @@ export function VideoSourceForm({ controller, busy, canSubmit, onSubmit }: Sourc
           )}
         </PrimaryButton>
       </div>
+      <input
+        type="text"
+        value={controller.form.videoGoal}
+        onChange={(event) => controller.setVideoGoal(event.target.value)}
+        onKeyDown={(event) => event.key === 'Enter' && onSubmit()}
+        placeholder="What do you want from this video? (optional), e.g. just the pricing"
+        aria-label="What do you want from this video? (optional)"
+        maxLength={300}
+        className={`w-full ${TEXT_INPUT_CLASS}`}
+        disabled={busy}
+      />
+      <label className="flex items-center gap-2 text-sm text-muted cursor-pointer">
+        <input
+          type="checkbox"
+          checked={controller.form.videoDetail === 'high'}
+          onChange={(event) => controller.setVideoDetail(event.target.checked ? 'high' : 'auto')}
+          disabled={busy}
+        />
+        Lots of slides or code on screen (long videos look closer, which costs more)
+      </label>
     </div>
   );
 }

@@ -16,6 +16,13 @@ export interface VideoAnalysis extends ContentDocument {
   /** The notes with their times. `text` is the same notes as plain text. */
   notes: VideoNotes;
   videoId: string;
+  /** Real length in seconds, when the YouTube Data API gave it. */
+  durationSeconds: number | null;
+  channel: string | null;
+  /** When the notes were written, ISO 8601. */
+  analyzedAt: string;
+  /** Served from the cache rather than written for this request. */
+  cached: boolean;
 }
 
 export function contentDocument(text: string, sources: readonly GroundingSource[] = []): ContentDocument {

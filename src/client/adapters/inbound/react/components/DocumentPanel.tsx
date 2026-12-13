@@ -3,18 +3,32 @@ import React, { type RefObject } from 'react';
 import type { SourceKind } from '../../../../../shared/domain/contentSource';
 import type { GroundingSource } from '../../../../../shared/domain/groundingSource';
 import type { ReadMode } from '../../../../../shared/domain/readMode';
-import type { VideoNotes } from '../../../../../shared/domain/videoNotes';
+import type { VideoPlayerFactory } from '../../../../application/ports/videoPlayer';
+import { analyzedLabel, type OpenVideo } from '../../../../domain/videoDocument';
 import { ToolbarButton } from './controls';
 import { HighlightedText } from './HighlightedText';
 import { BookmarkIcon, DownloadIcon, LinkIcon } from './icons';
-import { VideoNotesView } from './VideoNotesView';
+import { VideoWorkspace, type VideoQaProps } from './video/VideoWorkspace';
+
+/** What only an analysed video's panel needs. */
+export interface VideoPanelTools {
+  createPlayer?: VideoPlayerFactory;
+  pauseSignal?: number;
+  onVideoPlay?: () => void;
+  qa?: VideoQaProps;
+  busy: boolean;
+  markdownCopied: boolean;
+  onReanalyze: () => void;
+  onDownloadMarkdown: () => void;
+  onCopyMarkdown: () => void;
+}
 
 interface DocumentPanelProps {
   text: string;
   sources: GroundingSource[];
   videoSource: GroundingSource | null;
-  notes: VideoNotes | null;
-  videoId: string | null;
+  video: OpenVideo | null;
+  videoTools?: VideoPanelTools;
   kind: SourceKind;
   readMode: ReadMode;
   progress: number;
@@ -35,8 +49,8 @@ export function DocumentPanel({
   text,
   sources,
   videoSource,
-  notes,
-  videoId,
+  video,
+  videoTools,
   kind,
   readMode,
   progress,
@@ -52,7 +66,7 @@ export function DocumentPanel({
   onSeekToCharacter,
 }: DocumentPanelProps): React.JSX.Element {
   // a video with notes shows the notes with links, anything else shows the text
-  const showNotes = notes !== null && videoId !== null;
+  const showNotes = video !== null;
 
   return (
     <div className="bg-surface p-6 sm:p-8 rounded-2xl shadow-2xl mb-8">
@@ -60,6 +74,29 @@ export function DocumentPanel({
         <div className="mb-6 p-4 bg-raised/50 rounded-lg border border-line-strong">
           <h3 className="text-xl font-semibold text-secondary mb-1">Analyzing Video:</h3>
           <SourceLink source={videoSource} className="break-all" />
+          {video && (
+            <div className="flex flex-wrap items-center gap-2 mt-2 text-sm text-muted">
+              {video.channel && <span>{video.channel}</span>}
+              <span
+                data-testid="analysis-origin"
+                className="px-2 py-0.5 rounded-full bg-surface border border-line-strong"
+                title={video.cached ? 'These notes were saved earlier; no new analysis was paid for.' : undefined}
+              >
+                {video.cached ? 'From cache' : 'Fresh analysis'}
+                {analyzedLabel(video.analyzedAt) && ` · ${analyzedLabel(video.analyzedAt)}`}
+              </span>
+              {videoTools && (
+                <button
+                  type="button"
+                  onClick={videoTools.onReanalyze}
+                  disabled={videoTools.busy}
+                  className="px-2 py-0.5 rounded-full border border-line-strong hover:bg-surface disabled:opacity-50"
+                >
+                  ↻ Re-analyze
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -80,6 +117,17 @@ export function DocumentPanel({
             <DownloadIcon />
             <span>Download Text</span>
           </ToolbarButton>
+          {video && videoTools && (
+            <>
+              <ToolbarButton onClick={videoTools.onDownloadMarkdown} title="Download the notes as Markdown, with timestamp links">
+                <DownloadIcon />
+                <span>Download .md</span>
+              </ToolbarButton>
+              <ToolbarButton onClick={videoTools.onCopyMarkdown} title="Copy the notes as Markdown" active={videoTools.markdownCopied}>
+                <span>{videoTools.markdownCopied ? 'Copied!' : 'Copy as Markdown'}</span>
+              </ToolbarButton>
+            </>
+          )}
         </div>
       </div>
 
@@ -87,7 +135,16 @@ export function DocumentPanel({
       {tapToSeek && !showNotes && <p className="text-sm text-subtle mb-3">Tap any word to play from there.</p>}
 
       {showNotes ? (
-        <VideoNotesView notes={notes} videoId={videoId} fontSize={fontSize} />
+        <VideoWorkspace
+          notes={video.notes}
+          videoId={video.videoId}
+          durationSeconds={video.durationSeconds}
+          fontSize={fontSize}
+          createPlayer={videoTools?.createPlayer}
+          pauseSignal={videoTools?.pauseSignal}
+          onVideoPlay={videoTools?.onVideoPlay}
+          qa={videoTools?.qa}
+        />
       ) : (
         <HighlightedText
           ref={textRef}

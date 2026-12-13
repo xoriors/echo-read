@@ -1,5 +1,5 @@
 import type { Logger } from '../../../application/ports/logger';
-import type { VideoDurationFetcher } from '../../../application/ports/videoDurationFetcher';
+import type { VideoDetails, VideoDurationFetcher } from '../../../application/ports/videoDurationFetcher';
 import { VideoRequestBudget } from '../../../application/videoRequestBudget';
 import { parseIsoDuration } from '../../../domain/isoDuration';
 
@@ -17,6 +17,11 @@ export class YoutubeDurationFetcher implements VideoDurationFetcher {
   ) {}
 
   async fetchDurationSeconds(videoId: string): Promise<number | null> {
+    return (await this.fetchDetails(videoId))?.durationSeconds ?? null;
+  }
+
+  /** One request gives the length, the description and the channel: the same quota cost as the length alone. */
+  async fetchDetails(videoId: string): Promise<VideoDetails | null> {
     if (!this.apiKey) return null;
 
     // Only failed requests occupy this map. The rolling budget bounds its size.
@@ -26,14 +31,14 @@ export class YoutubeDurationFetcher implements VideoDurationFetcher {
     }
     if (this.retryAfter.has(videoId) || this.budget.take(now)) return null;
 
-    const duration = await this.requestDuration(videoId, this.apiKey);
-    if (duration === null) this.retryAfter.set(videoId, this.now() + RETRY_DELAY_MS);
-    return duration;
+    const details = await this.request(videoId, this.apiKey);
+    if (details?.durationSeconds == null) this.retryAfter.set(videoId, this.now() + RETRY_DELAY_MS);
+    return details;
   }
 
-  private async requestDuration(videoId: string, apiKey: string): Promise<number | null> {
+  private async request(videoId: string, apiKey: string): Promise<VideoDetails | null> {
     try {
-      const query = new URLSearchParams({ part: 'contentDetails', id: videoId });
+      const query = new URLSearchParams({ part: 'contentDetails,snippet', id: videoId });
       const response = await fetch(`${VIDEOS_URL}?${query}`, {
         headers: { 'X-Goog-Api-Key': apiKey },
         redirect: 'error',
@@ -46,8 +51,15 @@ export class YoutubeDurationFetcher implements VideoDurationFetcher {
       }
 
       const data = await response.json();
-      const duration = data.items?.[0]?.contentDetails?.duration;
-      return typeof duration === 'string' ? parseIsoDuration(duration) : null;
+      const item = data.items?.[0];
+      const duration = item?.contentDetails?.duration;
+      const durationSeconds = typeof duration === 'string' ? parseIsoDuration(duration) : null;
+      if (durationSeconds === null) return null;
+      return {
+        durationSeconds,
+        description: typeof item?.snippet?.description === 'string' ? item.snippet.description : '',
+        channel: typeof item?.snippet?.channelTitle === 'string' ? item.snippet.channelTitle : null,
+      };
     } catch {
       // Transport errors can include request details. Never log the exception.
       this.logger.warn('YouTube Data API failed', { videoId });
