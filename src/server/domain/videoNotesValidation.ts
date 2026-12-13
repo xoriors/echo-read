@@ -11,6 +11,19 @@ export function cleanVideoText(text: string): string {
     .trim();
 }
 
+/** Code shown on screen is kept as written, but no longer than a screenful. */
+const MAX_CODE_LINES = 12;
+const MAX_CODE_CHARS = 800;
+
+function cleanCode(code: string | undefined): { code?: string } {
+  if (!code) return {};
+  const lines = code.replace(/\r\n?/g, '\n').split('\n');
+  while (lines.length && !lines[0].trim()) lines.shift();
+  while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+  const kept = lines.slice(0, MAX_CODE_LINES).map((line) => line.trimEnd()).join('\n').slice(0, MAX_CODE_CHARS);
+  return kept.trim() ? { code: kept } : {};
+}
+
 // a whole number of seconds between 0 and the limit
 function clampTime(value: number, limit: number): number {
   if (!Number.isFinite(value)) return 0;
@@ -43,7 +56,7 @@ export function cleanVideoNotes(notes: VideoNotes, duration: number | null): Vid
 
     const title = cleanVideoText(section.title);
     const points = section.points
-      .map((point) => ({ t: Math.round(point.t), text: cleanVideoText(point.text) }))
+      .map((point) => ({ t: Math.round(point.t), text: cleanVideoText(point.text), ...cleanCode(point.code) }))
       .filter((point) => point.text && point.t >= start && point.t <= end)
       .sort((a, b) => a.t - b.t);
     if (!title && points.length === 0) continue;
@@ -70,7 +83,7 @@ export function cleanVideoNotes(notes: VideoNotes, duration: number | null): Vid
           goal: notes.focus.goal.trim(),
           points: notes.focus.points
             .filter((point) => Number.isFinite(point.t))
-            .map((point) => ({ t: clampTime(point.t, limit), text: cleanVideoText(point.text) }))
+            .map((point) => ({ t: clampTime(point.t, limit), text: cleanVideoText(point.text), ...cleanCode(point.code) }))
             .filter((point) => point.text !== '')
             .sort((a, b) => a.t - b.t),
         }

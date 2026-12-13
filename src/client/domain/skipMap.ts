@@ -29,6 +29,12 @@ export function verdictSummary(
   return `${label} — ~${contentMinutes} of ${totalMinutes} min matter`;
 }
 
+/** The share of the video that is real content, in whole percent; null when unknown. */
+export function contentDensity(segments: readonly VideoSegment[], durationSeconds: number): number | null {
+  if (durationSeconds <= 0 || segments.length === 0) return null;
+  return Math.min(100, Math.round((contentSeconds(segments) / durationSeconds) * 100));
+}
+
 /** Where one segment sits on the timeline bar. */
 export interface TimelineBlock {
   kind: SegmentKind;

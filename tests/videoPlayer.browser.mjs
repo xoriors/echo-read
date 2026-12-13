@@ -20,7 +20,14 @@ const check = (ok, label) => {
 const calls = () => page.evaluate(() => window.probe.calls.map((c) => c.join(':')));
 
 check((await page.evaluate(() => window.probe.created())) === 0, 'no player is made until a time is clicked');
-check(await page.locator('[aria-label="Video player"]').isHidden(), 'and the mini-player is hidden');
+check(await page.getByRole('button', { name: 'Play the video here' }).isVisible(), 'a thumbnail stands in for the player');
+const header = await page.locator('header').innerText();
+check(header.includes('RustConf') && header.includes('Cached') && header.includes('analyzed 2 days ago'), 'the header shows the channel and that the notes are cached');
+check((await page.locator('section[aria-label="Skip map"]').innerText()).includes('Content density 30%'), 'the content density is shown');
+check((await page.locator('code.er-code').first().innerText()) === 'MutexGuard', 'code in backticks is shown as code');
+check((await page.locator('section[aria-label="TL;DR"]').innerText()).includes('opinion'), 'an opinion is tagged');
+check((await page.locator('pre.er-codeblock').innerText()).includes('Box::pin(async move'), 'code shown on screen is a code block');
+check(await page.locator('section[aria-label="Export"]').getByRole('button', { name: /Download \.md/ }).isVisible(), 'export sits beside the notes');
 
 const link = page.locator('a[data-seconds="200"]');
 check((await link.getAttribute('href')) === 'https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=200s', 'a time is still a real link');
@@ -28,7 +35,7 @@ await link.click();
 await page.waitForFunction(() => window.probe.calls.length > 0);
 check((await calls()).includes('seek:200'), 'a click plays that moment in the page');
 check(page.url().includes('/tests/pages/videoNotes.html') && (await page.context().pages()).length === 1, 'without leaving the notes or opening a tab');
-check(await page.locator('[aria-label="Video player"]').isVisible(), 'the mini-player shows');
+check(await page.getByRole('button', { name: 'Play the video here' }).isHidden(), 'the player replaces the thumbnail');
 check((await page.evaluate(() => window.probe.plays)) >= 1, 'and narration is told to stop');
 
 const ctrlPrevented = await page.evaluate(() => {
@@ -51,6 +58,8 @@ await page.waitForFunction(() => document.querySelector('section[data-active="tr
 check(true, 'the playing section is highlighted');
 const activePoint = await page.locator('li[data-active="true"]').innerText();
 check(activePoint.includes('annual plan'), 'and the point the video is at');
+check((await page.locator('section[data-active="true"]').innerText()).includes('NOW PLAYING'), 'the playing section says so');
+check((await page.getByTestId('playhead').getAttribute('style'))?.includes('left: 34'), 'the skip map marks where the video is');
 
 await page.evaluate(() => window.probe.setTime(10));
 await page.waitForFunction(() => document.querySelector('section[data-active="true"]')?.textContent.includes('Intro'), null, { timeout: 3000 });

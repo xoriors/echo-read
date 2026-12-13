@@ -28,5 +28,6 @@ export function notesToPlainText(notes: VideoNotes): string {
     blocks.push(['Resources', ...notes.resources.map((resource) => resource.label)].join('\n'));
   }
 
-  return blocks.join('\n\n');
+  // Code in backticks reads fine without them; narration would say "backtick".
+  return blocks.join('\n\n').replace(/`/g, '');
 }
