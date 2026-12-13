@@ -113,8 +113,11 @@ const CODE_SPANS = /(```[\s\S]*?(?:```|$)|`[^`\n]*`)/;
  */
 export function chatAnswerScript(turn: PaperChatTurn): string {
   const withoutCode = turn.text.replace(/```[\s\S]*?(?:```|$)/g, ' A code sketch is shown on screen. ');
-  const spoken = splitCitations(withoutCode)
-    .map((piece) => ('text' in piece ? piece.text : ''))
+  const pieces = splitCitations(withoutCode);
+  const spoken = pieces
+    // A citation takes the space before it along, so `**result [S3]**` keeps
+    // its closing stars against the word and still reads as emphasis.
+    .map((piece, index) => ('text' in piece ? (pieces[index + 1] && !('text' in pieces[index + 1]) ? piece.text.replace(/[ \t]+$/, '') : piece.text) : ''))
     .join('')
     .replace(/^\s*[-*]\s+/gm, '')
     .replace(/`([^`]*)`/g, '$1')

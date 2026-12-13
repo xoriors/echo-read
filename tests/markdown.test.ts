@@ -4,6 +4,7 @@
  */
 import { parseInline, parseMarkdown, plainTextOf } from '../src/client/domain/markdown';
 import { splitIntoChunks } from '../src/client/domain/textChunker';
+import { chatAnswerScript } from '../src/shared/domain/paperChat';
 
 const failures: string[] = [];
 const check = (ok: boolean, label: string): void => {
@@ -80,6 +81,9 @@ for (const [label, sample] of [['stars', '*a '], ['backticks', '``a `'], ['brack
 
 const bracketed = parseMarkdown('[a[b](https://example.com) after');
 check(bracketed.plain === 'a[b after' && bracketed.blocks[0].spans[0].href === 'https://example.com', 'a bracket inside a link label does not loop');
+
+const answer = plainTextOf(chatAnswerScript({ text: 'The **key result [S3]** holds [S4].' } as Parameters<typeof chatAnswerScript>[0]));
+check(answer === 'The key result holds.', `an answer read-along drops citations and the stars around them (got "${answer}")`);
 
 const inline = parseInline('Uses **LoRA** and `rank`');
 check(inline.plain === 'Uses LoRA and rank' && inline.spans.some((span) => span.bold), 'inline lines read bold and code');
