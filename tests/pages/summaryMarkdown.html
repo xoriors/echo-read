@@ -1,0 +1,46 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>summary markdown probe</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+  </head>
+  <body class="bg-gray-900">
+    <div id="root" style="max-width: 720px; padding: 24px"></div>
+    <pre id="out"></pre>
+    <script type="module">
+      import React from 'react';
+      import { createRoot } from 'react-dom/client';
+      import '/src/client/adapters/inbound/react/theme.css';
+      import { HighlightedText } from '/src/client/adapters/inbound/react/components/HighlightedText.tsx';
+      import { plainTextOf } from '/src/client/domain/markdown.ts';
+
+      const text = [
+        '**Brief Summary:**',
+        'Cloudflare has open-sourced Infire, its LLM inference engine written in Rust.',
+        '',
+        '**Key Topics Discussed:**',
+        '- **Origin and Purpose of Infire:** Built in Rust to gain control over batching.',
+        '- **Performance:** Beat *established* engines. <b>not bold</b>',
+      ].join('\n');
+
+      window.seeks = [];
+      window.plain = plainTextOf(text);
+      const root = createRoot(document.getElementById('root'));
+      window.renderAt = (progress) =>
+        root.render(
+          React.createElement(HighlightedText, {
+            text,
+            markdown: true,
+            progress,
+            highlight: true,
+            fontSize: 18,
+            tapToSeek: true,
+            onSeekToCharacter: (index) => window.seeks.push(index),
+          }),
+        );
+      window.renderAt(0);
+      document.getElementById('out').textContent = 'READY';
+    </script>
+  </body>
+</html>

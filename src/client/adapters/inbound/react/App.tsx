@@ -9,6 +9,7 @@ import { chatAnswerScript, type PaperChatTurn } from '../../../../shared/domain/
 import { deckScript, type PaperDeck } from '../../../../shared/domain/paperSlides';
 import type { VideoProgress } from '../../../../shared/domain/videoJobs';
 import { videoNotesToMarkdown } from '../../../../shared/domain/videoNotesMarkdown';
+import { plainTextOf } from '../../../domain/markdown';
 import type { VideoQaTurn } from '../../../../shared/domain/videoQa';
 import type { OpenVideo } from '../../../domain/videoDocument';
 import { addVideoQaTurn, countPendingAsk } from '../../../domain/videoQa';
@@ -144,7 +145,7 @@ export default function App(): React.JSX.Element {
     setReadingAlong(listening);
   }, []);
 
-  const textRef = useRef<HTMLParagraphElement>(null);
+  const textRef = useRef<HTMLDivElement>(null);
 
   /** The parts of a long video that are done, while the rest are analysed. */
   const [videoProgress, setVideoProgress] = useState<VideoProgress | null>(null);
@@ -289,7 +290,7 @@ export default function App(): React.JSX.Element {
       if (learning) {
         player.reset();
       } else {
-        await player.load(loaded.text);
+        await player.load(narratedText(loaded.text, loaded.video));
       }
     } catch (caught) {
       setVideoProgress(null);
@@ -490,7 +491,7 @@ export default function App(): React.JSX.Element {
       }
 
       setStatus('Generating audio...');
-      await player.load(entry.text);
+      await player.load(narratedText(entry.text, entry.video ?? null));
     },
     [holdPaper, player, setStatus],
   );
@@ -816,6 +817,16 @@ export default function App(): React.JSX.Element {
       />
     </div>
   );
+}
+
+/**
+ * What the narrator reads for an opened document. The document panel draws a
+ * summary's Markdown as structure and highlights against its plain text, so
+ * the voice reads that same plain text — the offsets agree, and nobody hears
+ * the asterisks. A video's text is its notes, already plain and shown elsewhere.
+ */
+function narratedText(text: string, video: unknown): string {
+  return video ? text : plainTextOf(text);
 }
 
 /** A file name from the video's title, safe on every system. */
