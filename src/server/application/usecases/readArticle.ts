@@ -7,6 +7,14 @@ import { articleCleanupPrompt, articlePrompt } from '../../domain/prompts';
 import type { ArticleFetcher } from '../ports/articleFetcher';
 import type { ContentAnalyzer } from '../ports/contentAnalyzer';
 import type { Logger } from '../ports/logger';
+import type { ProcessedContentCache } from '../ports/processedContentCache';
+import { cachedResult } from '../processedCache';
+
+/** Bump when the article prompts change, so old results are not served. */
+export const ARTICLE_CACHE_VERSION = 1;
+
+/** Pages change, so a stored article is read again after a week. */
+export const ARTICLE_CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
  * Parts of a long article cleaned at once.
@@ -32,10 +40,21 @@ export class ReadArticleUseCase {
     private readonly fetcher: ArticleFetcher,
     private readonly analyzer: ContentAnalyzer,
     private readonly logger: Logger,
+    private readonly cache?: ProcessedContentCache,
   ) {}
 
   async execute({ url, readMode }: ReadArticleCommand): Promise<ContentDocument> {
     if (!url?.trim()) throw new ValidationError('URL is required');
+
+    return cachedResult(
+      this.cache,
+      this.logger,
+      { kind: 'article', key: `v${ARTICLE_CACHE_VERSION}|${readMode}|${url.trim()}`, maxAgeMs: ARTICLE_CACHE_MAX_AGE_MS },
+      () => this.read(url, readMode),
+    );
+  }
+
+  private async read(url: string, readMode: ReadMode): Promise<ContentDocument> {
 
     const article = await this.fetcher.fetch(url);
     if (!article) {

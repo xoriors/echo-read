@@ -21,6 +21,8 @@ export interface ContentFormController {
   setVideoDetail(detail: ContentForm['videoDetail']): void;
   updatePdf(changes: Partial<PdfForm>): void;
   setPdfFile(file: File | null): void;
+  /** Replaces everything typed, as when a shared link fills the form in. */
+  load(form: ContentForm): void;
   reset(): void;
 }
 
@@ -69,6 +71,10 @@ export function useContentForm(): ContentFormController {
     setVideoDetail: useCallback((videoDetail: ContentForm['videoDetail']) => patch({ videoDetail }), [patch]),
     updatePdf,
     setPdfFile,
+    load: useCallback((next: ContentForm) => {
+      setPdfFileState(null);
+      setForm(next);
+    }, []),
     reset,
   };
 }

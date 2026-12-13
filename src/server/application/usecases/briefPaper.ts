@@ -15,6 +15,17 @@ import { MAX_SOURCE_CHARACTERS, paperBriefPrompt } from '../../domain/prompts';
 import type { ContentAnalyzer } from '../ports/contentAnalyzer';
 import type { Logger } from '../ports/logger';
 import type { PaperSource } from '../ports/paperSource';
+import type { ProcessedContentCache } from '../ports/processedContentCache';
+import { cachedResult } from '../processedCache';
+
+/** Bump when the brief prompt or shape changes, so old briefs are not served. */
+export const PAPER_CACHE_VERSION = 1;
+
+/**
+ * A brief asked for without a version follows the latest one, which can
+ * change; a pinned version never does, so it is kept for good.
+ */
+export const LATEST_PAPER_CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
  * The most of one section handed to the model.
@@ -47,6 +58,7 @@ export class BriefPaperUseCase {
     private readonly analyzer: ContentAnalyzer,
     private readonly logger: Logger,
     private readonly now: () => Date = () => new Date(),
+    private readonly cache?: ProcessedContentCache,
   ) {}
 
   async execute({ input }: BriefPaperCommand): Promise<PaperBrief> {
@@ -56,6 +68,20 @@ export class BriefPaperUseCase {
         'That does not look like an arXiv paper. Paste a link from arxiv.org, alphaxiv.org or huggingface.co/papers, or an id like 2512.24601.',
       );
     }
+
+    return cachedResult(
+      this.cache,
+      this.logger,
+      {
+        kind: 'paper',
+        key: `v${PAPER_CACHE_VERSION}|${versionedId(requested)}`,
+        ...(requested.version ? {} : { maxAgeMs: LATEST_PAPER_CACHE_MAX_AGE_MS }),
+      },
+      () => this.brief(requested),
+    );
+  }
+
+  private async brief(requested: ArxivId): Promise<PaperBrief> {
 
     // The record is a nicety (date, category, latest version); the HTML is
     // the paper. Losing the first must not cost the second.

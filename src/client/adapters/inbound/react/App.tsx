@@ -31,6 +31,13 @@ import {
   type ContentForm,
 } from '../../../domain/contentForm';
 import { isLearnMode, readModeFor } from '../../../domain/documentMode';
+import {
+  formOfSourceLink,
+  sourceLinkFromSearch,
+  sourceLinkOfForm,
+  withSourceLink,
+  type SourceLink,
+} from '../../../domain/appLink';
 import { LocalFilePdfSource, RemotePdfSource } from '../../outbound/pdf/browserPdfSources';
 import { copyToClipboard, downloadTextFile } from '../../outbound/browser/browserApis';
 import { AppHeader } from './components/AppHeader';
@@ -203,12 +210,14 @@ export default function App(): React.JSX.Element {
     [setStatus],
   );
 
-  const handleSubmit = useCallback(async () => {
-    const problem = validateContentForm(controller.form);
+  const submitForm = useCallback(async (form: ContentForm, pdfFile: File | null) => {
+    const problem = validateContentForm(form);
     if (problem) {
       fail(problem);
       return;
     }
+
+    showInAddressBar(sourceLinkOfForm(form));
 
     setError(null);
     setOpenDocument(null);
@@ -220,14 +229,14 @@ export default function App(): React.JSX.Element {
     setVideoProgress(null);
 
     try {
-      const loaded = await loadContent.execute(commandFor(controller.form, controller.pdfFile, setVideoProgress));
+      const loaded = await loadContent.execute(commandFor(form, pdfFile, setVideoProgress));
       setVideoProgress(null);
       const paper = loaded.paper;
       const entry = libraryService.remember({
-        kind: controller.form.kind,
-        title: paper?.paper.title ?? describeForm(controller.form),
-        url: paper?.paper.absUrl ?? linkedUrl(controller.form),
-        pdfUrl: linkedPdfUrl(controller.form),
+        kind: form.kind,
+        title: paper?.paper.title ?? describeForm(form),
+        url: paper?.paper.absUrl ?? linkedUrl(form),
+        pdfUrl: linkedPdfUrl(form),
         text: loaded.text,
         sources: loaded.sources,
         videoSource: loaded.videoSource,
@@ -238,9 +247,9 @@ export default function App(): React.JSX.Element {
       setStudyPack(null);
       setOpenDocument({
         kind: entry.kind,
-        readMode: readModeFor(controller.form.readMode),
+        readMode: readModeFor(form.readMode),
         // A paper has no Learn mode yet: its brief is the product.
-        learning: !paper && isLearnMode(controller.form.readMode),
+        learning: !paper && isLearnMode(form.readMode),
         title: entry.title,
         text: loaded.text,
         pages: loaded.pages,
@@ -249,11 +258,13 @@ export default function App(): React.JSX.Element {
         video: loaded.video,
         url: entry.url,
         pdfUrl: entry.pdfUrl,
-        shareLink: paper?.paper.absUrl ?? shareableLink(controller.form),
+        shareLink: paper?.paper.absUrl ?? shareableLink(form),
         paper,
       });
 
       setIsFetching(false);
+      // The paper's own abstract page is a steadier link than whatever was pasted.
+      if (paper) showInAddressBar({ kind: 'paper', src: paper.paper.absUrl });
 
       // A brief is for reading first. The briefing is put in the player ready
       // to go, but nothing speaks until the reader asks.
@@ -272,7 +283,7 @@ export default function App(): React.JSX.Element {
       //
       // `reset` rather than a skipped call, because a document read a moment
       // ago would otherwise leave its player sitting there.
-      const learning = isLearnMode(controller.form.readMode);
+      const learning = isLearnMode(form.readMode);
       setStatus(learning ? '' : 'Generating audio...');
 
       if (learning) {
@@ -284,7 +295,13 @@ export default function App(): React.JSX.Element {
       setVideoProgress(null);
       fail(messageOf(caught));
     }
-  }, [controller.form, controller.pdfFile, fail, holdPaper, libraryService, loadContent, player, setStatus]);
+  }, [fail, holdPaper, libraryService, loadContent, player, setStatus]);
+
+  const handleSubmit = useCallback(
+    () => submitForm(controller.form, controller.pdfFile),
+    [controller.form, controller.pdfFile, submitForm],
+  );
+
 
   /** Analyses the open video again, skipping the cached notes. */
   const handleReanalyze = useCallback(async () => {
@@ -410,6 +427,7 @@ export default function App(): React.JSX.Element {
         shareLink: brief.paper.absUrl,
         paper: brief,
       });
+      showInAddressBar({ kind: 'paper', src: brief.paper.absUrl });
       holdPaper({ kind: 'layer', layer: 'briefing', script: text }, false);
       await player.load(text, { autoplay: false });
       document.querySelector('article[aria-label="Paper brief"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -417,8 +435,21 @@ export default function App(): React.JSX.Element {
     [holdPaper, libraryService, player],
   );
 
-  // A "briefs ready" notification opens `/?papers=reading-list`.
+  // A "briefs ready" notification opens `/?papers=reading-list`; a shared
+  // link (`/?kind=…&src=…`) opens with its source filled in and loading.
+  const openedFromAddress = useRef(false);
   useEffect(() => {
+    // Strict mode mounts twice in development; the source must load once.
+    if (openedFromAddress.current) return;
+    openedFromAddress.current = true;
+
+    const link = sourceLinkFromSearch(window.location.search);
+    if (link) {
+      const form = formOfSourceLink(link);
+      controller.load(form);
+      void submitForm(form, null);
+      return;
+    }
     if (new URLSearchParams(window.location.search).has('papers')) controller.setKind('paper');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -429,6 +460,7 @@ export default function App(): React.JSX.Element {
       setLibraryOpen(false);
       setError(null);
       setStudyPack(null);
+      showInAddressBar(sourceLinkOfEntry(entry));
       setOpenDocument({
         kind: entry.kind,
         readMode: 'full',
@@ -537,8 +569,11 @@ export default function App(): React.JSX.Element {
   );
 
   const handleCopyLink = useCallback(async () => {
-    if (!openDocument?.shareLink) return;
-    if (!(await copyToClipboard(openDocument.shareLink))) return;
+    // The app's own address opens EchoRead with this source loaded; the
+    // source's address is only the fallback, for one that cannot be linked.
+    const link = sourceLinkFromSearch(window.location.search) ? window.location.href : openDocument?.shareLink;
+    if (!openDocument || !link) return;
+    if (!(await copyToClipboard(link))) return;
 
     setLinkCopied(true);
     setTimeout(() => setLinkCopied(false), COPIED_FEEDBACK_MS);
@@ -817,6 +852,38 @@ function commandFor(
         readMode: readModeFor(form.readMode),
         selection: pdfSelectionOf(form.pdf),
       };
+  }
+}
+
+/**
+ * Keeps the open source in the address bar, so the address is a link that
+ * opens the app with it. Replaces rather than pushes: Back leaves the app as
+ * it always did instead of stepping through every source read.
+ */
+function showInAddressBar(link: SourceLink | null): void {
+  const search = withSourceLink(window.location.search, link);
+  if (search === window.location.search) return;
+  window.history.replaceState(window.history.state, '', `${window.location.pathname}${search}${window.location.hash}`);
+}
+
+/** The link for something reopened from the library, when it has an address. */
+function sourceLinkOfEntry(entry: LibraryEntry): SourceLink | null {
+  switch (entry.kind) {
+    case 'url':
+    case 'paper':
+      return entry.url ? { kind: entry.kind, src: entry.url } : null;
+    case 'video':
+      if (!entry.url) return null;
+      return {
+        kind: 'video',
+        src: entry.url,
+        ...(entry.video?.goal ? { goal: entry.video.goal } : {}),
+        ...(entry.video?.detail === 'high' ? { detail: 'high' as const } : {}),
+      };
+    case 'pdf':
+      return entry.pdfUrl ? { kind: 'pdf', src: entry.pdfUrl } : null;
+    case 'text':
+      return null;
   }
 }
 
