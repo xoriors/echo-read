@@ -35,7 +35,7 @@
       };
       const notes = {
         title: 'A talk',
-        tldr: ['one'],
+        tldr: ['Hold no `MutexGuard` across `.await`.', 'Recommends Tokio for new projects (opinion)'],
         focus: { goal: 'the pricing', points: [{ t: 130, text: 'It costs $10.' }] },
         verdict: { call: 'skim', reason: 'Half is filler.', watchOnly: [{ start: 120, end: 300, why: 'the core' }] },
         segments: [
@@ -45,7 +45,7 @@
         ],
         sections: [
           { start: 0, end: 120, title: 'Intro', points: [{ t: 10, text: 'hello' }] },
-          { start: 120, end: 300, title: 'Pricing', points: [{ t: 130, text: 'ten dollars' }, { t: 200, text: 'annual plan' }] },
+          { start: 120, end: 300, title: 'Pricing', points: [{ t: 130, text: 'ten dollars' }, { t: 200, text: 'annual plan' }, { t: 230, text: 'Use `Box::pin(fut)` when asked.', code: 'let fut = Box::pin(async move { work().await });' }] },
           { start: 300, end: 600, title: 'Chat', points: [] },
         ],
         resources: [],
@@ -65,6 +65,8 @@
           durationSeconds: 600,
           fontSize: 16,
           createPlayer: factory,
+          header: { title: 'A talk', channel: 'RustConf', durationSeconds: 600, cached: true, analyzedAt: new Date(Date.now() - 2 * 86400000).toISOString(), busy: false, onReanalyze: () => { window.probe.reanalyzed = true; } },
+          exportTools: { markdownCopied: false, linkCopied: false, onCopyLink: () => {}, onDownloadMarkdown: () => { window.probe.exported = 'md'; }, onCopyMarkdown: () => {}, onDownloadText: () => {}, onSaveForLater: () => {} },
           pauseSignal,
           onVideoPlay: () => { window.probe.plays += 1; },
           qa: {

@@ -208,3 +208,52 @@ html[data-theme='light'] .border-blue-700 {
 html[data-theme='light'] .border-amber-700 {
   border-color: #b45309;
 }
+
+/* Code in video notes: inline in backticks, and blocks shown on screen. */
+:root,
+:root[data-theme='dark'] {
+  --er-code-fg: 253 230 138;
+  --er-code-bg: 17 24 39;
+}
+:root[data-theme='light'] {
+  --er-code-fg: 146 64 14;
+  --er-code-bg: 243 244 246;
+}
+.er-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.85em;
+  padding: 0.05em 0.35em;
+  border-radius: 0.25rem;
+  color: rgb(var(--er-code-fg));
+  background-color: rgb(var(--er-code-bg) / 0.7);
+  border: 1px solid rgb(var(--er-line));
+  overflow-wrap: anywhere;
+}
+.er-codeblock {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8em;
+  line-height: 1.5;
+  padding: 0.6rem 0.75rem;
+  border-radius: 0.5rem;
+  color: rgb(var(--er-fg));
+  background-color: rgb(var(--er-code-bg));
+  border: 1px solid rgb(var(--er-line));
+  overflow-x: auto;
+  white-space: pre;
+}
+
+/* Video notes chips and the skip map playhead, readable on the light page too. */
+html[data-theme='light'] .text-amber-300,
+html[data-theme='light'] .text-amber-500 {
+  color: rgb(180 83 9);
+}
+html[data-theme='light'] .text-emerald-300,
+html[data-theme='light'] .text-emerald-400 {
+  color: rgb(4 120 87);
+}
+html[data-theme='light'] .text-red-300 {
+  color: rgb(185 28 28);
+}
+.er-playhead {
+  background-color: rgb(var(--er-fg));
+}

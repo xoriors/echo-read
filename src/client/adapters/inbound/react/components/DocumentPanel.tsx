@@ -4,7 +4,7 @@ import type { SourceKind } from '../../../../../shared/domain/contentSource';
 import type { GroundingSource } from '../../../../../shared/domain/groundingSource';
 import type { ReadMode } from '../../../../../shared/domain/readMode';
 import type { VideoPlayerFactory } from '../../../../application/ports/videoPlayer';
-import { analyzedLabel, type OpenVideo } from '../../../../domain/videoDocument';
+import type { OpenVideo } from '../../../../domain/videoDocument';
 import { ToolbarButton } from './controls';
 import { HighlightedText } from './HighlightedText';
 import { BookmarkIcon, DownloadIcon, LinkIcon } from './icons';
@@ -65,8 +65,43 @@ export function DocumentPanel({
   onDownload,
   onSeekToCharacter,
 }: DocumentPanelProps): React.JSX.Element {
-  // a video with notes shows the notes with links, anything else shows the text
-  const showNotes = video !== null;
+  // A video with notes gets its own layout: notes beside the player, questions and export.
+  if (video) {
+    return (
+      <div className="mb-8">
+        <VideoWorkspace
+          notes={video.notes}
+          videoId={video.videoId}
+          durationSeconds={video.durationSeconds}
+          fontSize={fontSize}
+          createPlayer={videoTools?.createPlayer}
+          pauseSignal={videoTools?.pauseSignal}
+          onVideoPlay={videoTools?.onVideoPlay}
+          qa={videoTools?.qa}
+          header={{
+            title: video.notes.title || videoSource?.title || '',
+            channel: video.channel,
+            durationSeconds: video.durationSeconds,
+            cached: video.cached,
+            analyzedAt: video.analyzedAt,
+            busy: videoTools?.busy ?? false,
+            onReanalyze: videoTools?.onReanalyze,
+          }}
+          exportTools={
+            videoTools && {
+              markdownCopied: videoTools.markdownCopied,
+              linkCopied,
+              onCopyLink: shareableLink ? onCopyLink : undefined,
+              onDownloadMarkdown: videoTools.onDownloadMarkdown,
+              onCopyMarkdown: videoTools.onCopyMarkdown,
+              onDownloadText: onDownload,
+              onSaveForLater,
+            }
+          }
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="bg-surface p-6 sm:p-8 rounded-2xl shadow-2xl mb-8">
@@ -74,29 +109,6 @@ export function DocumentPanel({
         <div className="mb-6 p-4 bg-raised/50 rounded-lg border border-line-strong">
           <h3 className="text-xl font-semibold text-secondary mb-1">Analyzing Video:</h3>
           <SourceLink source={videoSource} className="break-all" />
-          {video && (
-            <div className="flex flex-wrap items-center gap-2 mt-2 text-sm text-muted">
-              {video.channel && <span>{video.channel}</span>}
-              <span
-                data-testid="analysis-origin"
-                className="px-2 py-0.5 rounded-full bg-surface border border-line-strong"
-                title={video.cached ? 'These notes were saved earlier; no new analysis was paid for.' : undefined}
-              >
-                {video.cached ? 'From cache' : 'Fresh analysis'}
-                {analyzedLabel(video.analyzedAt) && ` · ${analyzedLabel(video.analyzedAt)}`}
-              </span>
-              {videoTools && (
-                <button
-                  type="button"
-                  onClick={videoTools.onReanalyze}
-                  disabled={videoTools.busy}
-                  className="px-2 py-0.5 rounded-full border border-line-strong hover:bg-surface disabled:opacity-50"
-                >
-                  ↻ Re-analyze
-                </button>
-              )}
-            </div>
-          )}
         </div>
       )}
 
@@ -117,45 +129,21 @@ export function DocumentPanel({
             <DownloadIcon />
             <span>Download Text</span>
           </ToolbarButton>
-          {video && videoTools && (
-            <>
-              <ToolbarButton onClick={videoTools.onDownloadMarkdown} title="Download the notes as Markdown, with timestamp links">
-                <DownloadIcon />
-                <span>Download .md</span>
-              </ToolbarButton>
-              <ToolbarButton onClick={videoTools.onCopyMarkdown} title="Copy the notes as Markdown" active={videoTools.markdownCopied}>
-                <span>{videoTools.markdownCopied ? 'Copied!' : 'Copy as Markdown'}</span>
-              </ToolbarButton>
-            </>
-          )}
         </div>
       </div>
 
       {/* `title` is hover-only, so touch users need the hint on the page. */}
-      {tapToSeek && !showNotes && <p className="text-sm text-subtle mb-3">Tap any word to play from there.</p>}
+      {tapToSeek && <p className="text-sm text-subtle mb-3">Tap any word to play from there.</p>}
 
-      {showNotes ? (
-        <VideoWorkspace
-          notes={video.notes}
-          videoId={video.videoId}
-          durationSeconds={video.durationSeconds}
-          fontSize={fontSize}
-          createPlayer={videoTools?.createPlayer}
-          pauseSignal={videoTools?.pauseSignal}
-          onVideoPlay={videoTools?.onVideoPlay}
-          qa={videoTools?.qa}
-        />
-      ) : (
-        <HighlightedText
-          ref={textRef}
-          text={text}
-          progress={progress}
-          highlight={highlight}
-          fontSize={fontSize}
-          tapToSeek={tapToSeek}
-          onSeekToCharacter={onSeekToCharacter}
-        />
-      )}
+      <HighlightedText
+        ref={textRef}
+        text={text}
+        progress={progress}
+        highlight={highlight}
+        fontSize={fontSize}
+        tapToSeek={tapToSeek}
+        onSeekToCharacter={onSeekToCharacter}
+      />
 
       {sources.length > 0 && (
         <div className="mt-6">

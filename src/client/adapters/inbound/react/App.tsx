@@ -647,7 +647,7 @@ export default function App(): React.JSX.Element {
 
   return (
     <div className="bg-page min-h-screen text-fg font-sans flex flex-col items-center p-4 sm:p-6 md:p-8">
-      <div className="w-full max-w-4xl">
+      <div className={`w-full ${openDocument?.video && !openDocument.paper && !openDocument.learning ? 'max-w-6xl' : 'max-w-4xl'}`}>
         <AppHeader onOpenLibrary={() => setLibraryOpen(true)} />
 
         <SourcePanel
@@ -661,8 +661,8 @@ export default function App(): React.JSX.Element {
         <StatusBanner status={status} error={error ?? narration.error} busy={isBusy} />
 
         {isFetching && videoProgress?.partial && (
-          <div className="bg-surface p-6 sm:p-8 rounded-2xl shadow-2xl mb-8" aria-busy="true">
-            <h2 className="text-3xl font-bold text-fg mb-4 border-b border-line pb-2">Video notes so far</h2>
+          <div className="mb-8" aria-busy="true">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-subtle mb-2">Video notes so far</h2>
             <VideoWorkspace
               notes={videoProgress.partial}
               videoId={videoProgress.videoId}

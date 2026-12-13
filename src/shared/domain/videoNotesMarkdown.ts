@@ -1,4 +1,4 @@
-import { formatTimestamp, notesLength, safeVideoResourceUrl, youtubeTimeLink, type VideoNotes } from './videoNotes';
+import { codeRuns, formatTimestamp, notesLength, safeVideoResourceUrl, youtubeTimeLink, type VideoNotes, type VideoPoint } from './videoNotes';
 import type { VideoQaTurn } from './videoQa';
 import { contentSeconds } from './videoSegments';
 
@@ -33,6 +33,24 @@ function oneLine(text: string): string {
     .replace(/[\\`*_[\]<>#|~]/g, (char) => `\\${char}`);
 }
 
+/** Like oneLine, but text the model put in `backticks` stays a code span. */
+function noteLine(text: string): string {
+  return codeRuns(text.replace(/\s*\n\s*/g, ' ').trim())
+    .map((run) => (run.code ? `\`${run.text}\`` : oneLine(run.text)))
+    .join('');
+}
+
+/** A point, with the code shown on screen as a fenced block under it. */
+function pointLines(time: string, point: VideoPoint): string[] {
+  const lines = [`- ${time} ${noteLine(point.text)}`];
+  if (point.code) {
+    const longest = Math.max(0, ...(point.code.match(/`+/g) ?? []).map((run) => run.length));
+    const fence = '`'.repeat(Math.max(3, longest + 1));
+    lines.push(`  ${fence}`, ...point.code.split('\n').map((line) => `  ${line}`.trimEnd()), `  ${fence}`);
+  }
+  return lines;
+}
+
 /** One line, unescaped: for YAML, which has its own quoting. */
 function plainLine(text: string): string {
   return text.replace(/\s*\n\s*/g, ' ').trim();
@@ -61,7 +79,7 @@ export function videoNotesToMarkdown(notes: VideoNotes, meta: VideoMarkdownMeta)
 
   if (notes.focus && notes.focus.points.length > 0) {
     lines.push(`## What you asked for: ${oneLine(notes.focus.goal)}`);
-    for (const point of notes.focus.points) lines.push(`- ${time(point.t)} ${oneLine(point.text)}`);
+    for (const point of notes.focus.points) lines.push(...pointLines(time(point.t), point));
     lines.push('');
   }
 
@@ -85,13 +103,13 @@ export function videoNotesToMarkdown(notes: VideoNotes, meta: VideoMarkdownMeta)
 
   if (notes.tldr.length > 0) {
     lines.push('## TL;DR');
-    for (const line of notes.tldr) lines.push(`- ${oneLine(line)}`);
+    for (const line of notes.tldr) lines.push(`- ${noteLine(line)}`);
     lines.push('');
   }
 
   for (const section of notes.sections) {
     lines.push(`## ${time(section.start)} ${oneLine(section.title)}`.trimEnd());
-    for (const point of section.points) lines.push(`- ${time(point.t)} ${oneLine(point.text)}`);
+    for (const point of section.points) lines.push(...pointLines(time(point.t), point));
     lines.push('');
   }
 

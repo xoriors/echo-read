@@ -11,7 +11,11 @@ const TIME = { type: 'string', description: 'minutes and seconds, like 12:22' };
 
 const POINT = {
   type: 'object',
-  properties: { t: TIME, text: { type: 'string' } },
+  properties: {
+    t: TIME,
+    text: { type: 'string' },
+    code: { type: 'string', description: 'code or a command shown on screen, verbatim; only when the point is about it' },
+  },
   required: ['t', 'text'],
 };
 
@@ -106,7 +110,10 @@ function parsePoints(value: unknown): VideoPoint[] {
   return asArray(value)
     .filter(isRecord)
     .filter((point) => typeof point.text === 'string')
-    .map((point) => ({ t: parseTimestamp(point.t), text: asText(point.text) }));
+    .map((point) => {
+      const code = asText(point.code);
+      return { t: parseTimestamp(point.t), text: asText(point.text), ...(code.trim() ? { code } : {}) };
+    });
 }
 
 function parseSegments(value: unknown): VideoSegment[] {
