@@ -254,6 +254,21 @@ function AnswerText({ brief, text }: { brief: PaperBrief; text: string }): React
 function Cited({ brief, text }: { brief: PaperBrief; text: string }): React.JSX.Element {
   const pieces = splitCitations(text);
   const base = freeTokenBase(text, pieces.length);
+  if (base === null) {
+    // No placeholder range is free, which only text built to collide can
+    // cause: render each piece on its own and give up emphasis across citations.
+    return (
+      <>
+        {pieces.map((piece, index) =>
+          'text' in piece ? (
+            <InlineMarkdown key={index} text={piece.text} />
+          ) : (
+            <Citations key={index} brief={brief} sectionIds={piece.sectionIds} />
+          ),
+        )}
+      </>
+    );
+  }
   const tokens: React.ReactNode[] = [];
   const marked = pieces
     .map((piece) => {
