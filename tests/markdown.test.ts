@@ -98,6 +98,10 @@ check(plainInlineOf('2024. A new method.') === '2024. A new method.', 'a brief l
 
 check(freeTokenBase('Literal \uE000 and \uE001 [S3]', 2) === 0xe002, 'citation placeholders skip private-use characters the text already has');
 
+let everyPrivateUse = '';
+for (let code = 0xe000; code <= 0xf8ff; code++) everyPrivateUse += String.fromCharCode(code);
+check(freeTokenBase(`${everyPrivateUse} [S3]`, 2) === null, 'with no free placeholder range, none is offered');
+
 const inline = parseInline('Uses **LoRA** and `rank`');
 check(inline.plain === 'Uses LoRA and rank' && inline.spans.some((span) => span.bold), 'inline lines read bold and code');
 

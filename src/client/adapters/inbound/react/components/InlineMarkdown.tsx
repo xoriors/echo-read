@@ -49,19 +49,21 @@ const TOKEN_END = 0xf8ff;
 /**
  * Where `count` placeholders can start without meeting a character that
  * `source` already holds, so a private-use character the model wrote stays
- * itself and never turns into a citation.
+ * itself and never turns into a citation. Null when the private-use area
+ * has no free run that long: the caller then must not use placeholders.
  */
-export function freeTokenBase(source: string, count: number): number {
+export function freeTokenBase(source: string, count: number): number | null {
   const used = new Set<number>();
   for (const character of source) {
     const code = character.charCodeAt(0);
     if (code >= TOKEN_BASE && code <= TOKEN_END) used.add(code);
   }
   let base = TOKEN_BASE;
-  for (let code = base; code < base + count && base + count - 1 <= TOKEN_END; code++) {
+  for (let code = base; code < base + count; code++) {
+    if (base + count - 1 > TOKEN_END) return null;
     if (used.has(code)) base = code + 1;
   }
-  return base;
+  return base + count - 1 <= TOKEN_END ? base : null;
 }
 
 /** The private-use character that stands for `tokens[index]` in the text. */
