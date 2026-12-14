@@ -10,7 +10,7 @@ import {
 } from '../../../../../../shared/domain/paperChat';
 import { usePaperChat } from '../../hooks/usePaperChat';
 import { LoaderIcon, PlayIcon } from '../icons';
-import { InlineMarkdown, inlineToken } from '../InlineMarkdown';
+import { freeTokenBase, InlineMarkdown, inlineToken } from '../InlineMarkdown';
 import { Citations } from './citations';
 import { CODE_BLOCK_CLASS } from './DiagramSource';
 import { LazyDiagram } from './LazyDiagram';
@@ -252,15 +252,17 @@ function AnswerText({ brief, text }: { brief: PaperBrief; text: string }): React
  * placeholder character, so emphasis around it (`**result [S3]**`) still reads.
  */
 function Cited({ brief, text }: { brief: PaperBrief; text: string }): React.JSX.Element {
+  const pieces = splitCitations(text);
+  const base = freeTokenBase(text, pieces.length);
   const tokens: React.ReactNode[] = [];
-  const marked = splitCitations(text)
+  const marked = pieces
     .map((piece) => {
       if ('text' in piece) return piece.text;
       tokens.push(<Citations key={tokens.length} brief={brief} sectionIds={piece.sectionIds} />);
-      return inlineToken(tokens.length - 1);
+      return inlineToken(tokens.length - 1, base);
     })
     .join('');
-  return <InlineMarkdown text={marked} tokens={tokens} />;
+  return <InlineMarkdown text={marked} tokens={tokens} tokenBase={base} />;
 }
 
 function Chip({ onClick, disabled, children }: { onClick: () => void; disabled: boolean; children: ReactNode }): React.JSX.Element {

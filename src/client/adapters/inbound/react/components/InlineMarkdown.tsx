@@ -9,15 +9,24 @@ import { parseInline } from '../../../../domain/markdown';
  * so the text cannot inject markup.
  *
  * `tokens` are elements to place inside the text, such as citation links: the
- * text holds {@link inlineToken}(i) where the i-th one goes, so emphasis can
- * run across them.
+ * text holds {@link inlineToken}(i, base) where the i-th one goes, so emphasis
+ * can run across them.
  */
-export function InlineMarkdown({ text, tokens = [] }: { text: string; tokens?: React.ReactNode[] }): React.JSX.Element {
+export function InlineMarkdown({
+  text,
+  tokens = [],
+  tokenBase = TOKEN_BASE,
+}: {
+  text: string;
+  tokens?: React.ReactNode[];
+  /** From {@link freeTokenBase}: where the placeholders start. */
+  tokenBase?: number;
+}): React.JSX.Element {
   const { plain, spans } = useMemo(() => parseInline(text), [text]);
   return (
     <>
       {spans.map((span) => {
-        let body: React.ReactNode = withTokens(plain.slice(span.start, span.end), tokens);
+        let body: React.ReactNode = withTokens(plain.slice(span.start, span.end), tokens, tokenBase);
         if (span.code) body = <code className="font-mono text-[0.9em] bg-raised/70 rounded px-1">{body}</code>;
         if (span.italic) body = <em>{body}</em>;
         if (span.bold) body = <strong className="font-semibold text-fg">{body}</strong>;
@@ -35,17 +44,37 @@ export function InlineMarkdown({ text, tokens = [] }: { text: string; tokens?: R
 }
 
 const TOKEN_BASE = 0xe000;
-const TOKEN = /[\ue000-\uf8ff]/;
+const TOKEN_END = 0xf8ff;
 
-/** A private-use character that stands for `tokens[index]` in the text. */
-export function inlineToken(index: number): string {
-  return String.fromCharCode(TOKEN_BASE + index);
+/**
+ * Where `count` placeholders can start without meeting a character that
+ * `source` already holds, so a private-use character the model wrote stays
+ * itself and never turns into a citation.
+ */
+export function freeTokenBase(source: string, count: number): number {
+  const used = new Set<number>();
+  for (const character of source) {
+    const code = character.charCodeAt(0);
+    if (code >= TOKEN_BASE && code <= TOKEN_END) used.add(code);
+  }
+  let base = TOKEN_BASE;
+  for (let code = base; code < base + count && base + count - 1 <= TOKEN_END; code++) {
+    if (used.has(code)) base = code + 1;
+  }
+  return base;
 }
 
-function withTokens(text: string, tokens: React.ReactNode[]): React.ReactNode {
-  if (tokens.length === 0 || !TOKEN.test(text)) return text;
+/** The private-use character that stands for `tokens[index]` in the text. */
+export function inlineToken(index: number, base: number = TOKEN_BASE): string {
+  return String.fromCharCode(base + index);
+}
+
+function withTokens(text: string, tokens: React.ReactNode[], base: number): React.ReactNode {
+  if (tokens.length === 0) return text;
+  const isToken = (code: number): boolean => code >= base && code < base + tokens.length;
+  if (![...text].some((character) => isToken(character.charCodeAt(0)))) return text;
   return [...text].map((character, index) => {
-    const code = character.charCodeAt(0) - TOKEN_BASE;
-    return code >= 0 && code < tokens.length ? <React.Fragment key={index}>{tokens[code]}</React.Fragment> : character;
+    const code = character.charCodeAt(0);
+    return isToken(code) ? <React.Fragment key={index}>{tokens[code - base]}</React.Fragment> : character;
   });
 }

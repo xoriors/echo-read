@@ -119,14 +119,14 @@ export function chatAnswerScript(turn: PaperChatTurn): string {
     .map((piece, index) => {
       if (!('text' in piece)) return '';
       let text = piece.text;
-      // A citation takes the space beside it along, so emphasis around it
-      // still touches its words: `**result [S3]**` and `**[S3] result**`
-      // both become `**result**`.
-      if (isCitation(index + 1)) text = text.replace(/[ \t]+$/, '');
-      if (isCitation(index - 1)) {
-        const before = pieces[index - 2];
-        if (before && 'text' in before && /[*_]$/.test(before.text)) text = text.replace(/^[ \t]+/, '');
-      }
+      // Where emphasis wraps a citation, the space beside the citation goes
+      // with it so the stars still touch their words: `**result [S3]**` and
+      // `**[S3] result**` both become `**result**`. Anywhere else the space
+      // stays, so `Alpha [S3]beta` keeps its two words apart.
+      const after = pieces[index + 2];
+      if (isCitation(index + 1) && after && 'text' in after && /^[*_]/.test(after.text)) text = text.replace(/[ \t]+$/, '');
+      const before = pieces[index - 2];
+      if (isCitation(index - 1) && before && 'text' in before && /(?:^|\s)[*_]+$/.test(before.text)) text = text.replace(/^[ \t]+/, '');
       return text;
     })
     .join('')

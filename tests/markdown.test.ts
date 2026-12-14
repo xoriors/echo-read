@@ -2,8 +2,9 @@
  * Summaries arrive as Markdown. The reader sees structure, the narrator reads
  * the plain text, and both are measured against the same string.
  */
-import { parseInline, parseMarkdown, plainTextOf } from '../src/client/domain/markdown';
+import { parseInline, parseMarkdown, plainInlineOf, plainTextOf } from '../src/client/domain/markdown';
 import { splitIntoChunks } from '../src/client/domain/textChunker';
+import { freeTokenBase } from '../src/client/adapters/inbound/react/components/InlineMarkdown';
 import { chatAnswerScript } from '../src/shared/domain/paperChat';
 
 const failures: string[] = [];
@@ -87,6 +88,15 @@ check(answer === 'The key result holds.', `an answer read-along drops citations 
 
 const leading = plainTextOf(chatAnswerScript({ text: 'The **[S3] key result** holds.' } as Parameters<typeof chatAnswerScript>[0]));
 check(leading === 'The key result holds.', `a citation just inside the opening stars is dropped cleanly too (got "${leading}")`);
+
+check(plainTextOf('*a \\* b*') === 'a * b', 'an escaped star does not close emphasis');
+check(plainTextOf('**Use `a**b` here**') === 'Use a**b here', 'stars inside code do not close bold');
+const script = (text: string): string => plainInlineOf(chatAnswerScript({ text } as Parameters<typeof chatAnswerScript>[0]));
+check(script('The **key result**[S3] holds.') === 'The key result holds.', 'a citation after closing stars keeps the next space');
+check(script('Alpha [S3]beta.') === 'Alpha beta.', 'a citation between two words keeps them apart');
+check(plainInlineOf('2024. A new method.') === '2024. A new method.', 'a brief line starting with a year keeps it');
+
+check(freeTokenBase('Literal \uE000 and \uE001 [S3]', 2) === 0xe002, 'citation placeholders skip private-use characters the text already has');
 
 const inline = parseInline('Uses **LoRA** and `rank`');
 check(inline.plain === 'Uses LoRA and rank' && inline.spans.some((span) => span.bold), 'inline lines read bold and code');
