@@ -9,7 +9,7 @@ import { chatAnswerScript, type PaperChatTurn } from '../../../../shared/domain/
 import { deckScript, type PaperDeck } from '../../../../shared/domain/paperSlides';
 import type { VideoProgress } from '../../../../shared/domain/videoJobs';
 import { videoNotesToMarkdown } from '../../../../shared/domain/videoNotesMarkdown';
-import { plainTextOf } from '../../../domain/markdown';
+import { plainInlineOf, plainTextOf } from '../../../domain/markdown';
 import type { VideoQaTurn } from '../../../../shared/domain/videoQa';
 import type { OpenVideo } from '../../../domain/videoDocument';
 import { addVideoQaTurn, countPendingAsk } from '../../../domain/videoQa';
@@ -271,7 +271,7 @@ export default function App(): React.JSX.Element {
       // to go, but nothing speaks until the reader asks.
       if (paper) {
         setStatus('');
-        const script = plainTextOf(loaded.text);
+        const script = plainInlineOf(loaded.text);
         holdPaper({ kind: 'layer', layer: 'briefing', script }, false);
         await player.load(script, { autoplay: false });
         return;
@@ -430,7 +430,7 @@ export default function App(): React.JSX.Element {
         paper: brief,
       });
       showInAddressBar({ kind: 'paper', src: brief.paper.absUrl });
-      const script = plainTextOf(text);
+      const script = plainInlineOf(text);
       holdPaper({ kind: 'layer', layer: 'briefing', script }, false);
       await player.load(script, { autoplay: false });
       document.querySelector('article[aria-label="Paper brief"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -487,7 +487,7 @@ export default function App(): React.JSX.Element {
         // Nothing plays, so whatever the previous document's player last
         // announced must not stay on screen.
         setStatus('');
-        const script = plainTextOf(entry.text);
+        const script = plainInlineOf(entry.text);
         holdPaper({ kind: 'layer', layer: 'briefing', script }, false);
         await player.load(script, { autoplay: false });
         return;
@@ -519,7 +519,7 @@ export default function App(): React.JSX.Element {
       if (!openDocument?.paper) return;
       setError(null);
       // Briefs are meant to be plain, but a stray `**` must not be shown or spoken.
-      const script = plainTextOf(briefingScript(openDocument.paper, layer));
+      const script = plainInlineOf(briefingScript(openDocument.paper, layer));
       holdPaper({ kind: 'layer', layer, script }, true);
       setStatus('Generating audio...');
       await player.load(script);
@@ -531,7 +531,7 @@ export default function App(): React.JSX.Element {
     async (turn: PaperChatTurn) => {
       if (!openDocument?.paper) return;
       setError(null);
-      const script = plainTextOf(chatAnswerScript(turn));
+      const script = plainInlineOf(chatAnswerScript(turn));
       holdPaper({ kind: 'answer', turn, script }, true);
       setStatus('Generating audio...');
       await player.load(script);

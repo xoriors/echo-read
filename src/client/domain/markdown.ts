@@ -137,6 +137,15 @@ export function plainTextOf(source: string): string {
 }
 
 /**
+ * `source` without its inline Markdown, keeping every line as written. For
+ * text meant to be plain, such as a brief, where a line like `2024. Results`
+ * must not be taken for a numbered item.
+ */
+export function plainInlineOf(source: string): string {
+  return parseInline(source).plain;
+}
+
+/**
  * Inline Markdown in one line of text, as spans over its plain form. For
  * places that show a model's sentence inside their own layout.
  */
@@ -334,6 +343,7 @@ class DelimiterIndex {
     const { text } = this;
     for (let at = text.indexOf(key, 1); at >= 0; at = text.indexOf(key, at + 1)) {
       if (isSpace(text[at - 1])) continue;
+      if (escaped(text, at) || this.insideCode(at)) continue;
       // Part of a longer run: `*a **b** c*` closes on its last star, not inside `**`.
       if (text[at - 1] === marker || text[at + size] === marker) continue;
       if ((marker === '_' || size === 1) && isWord(text[at + size])) continue;
@@ -341,6 +351,35 @@ class DelimiterIndex {
     }
     this.closers.set(key, positions);
     return positions;
+  }
+
+  private codeSpans: Array<[number, number]> | null = null;
+
+  /** Whether `at` falls inside a code span, where stars are only characters. */
+  private insideCode(at: number): boolean {
+    if (!this.codeSpans) {
+      this.codeSpans = [];
+      for (let index = this.text.indexOf('`'); index >= 0; ) {
+        const code = this.codeAt(index);
+        if (code) {
+          this.codeSpans.push([index, code.end]);
+          index = this.text.indexOf('`', code.end);
+        } else {
+          let run = 0;
+          while (this.text[index + run] === '`') run++;
+          index = this.text.indexOf('`', index + run);
+        }
+      }
+    }
+    const spans = this.codeSpans;
+    let low = 0;
+    let high = spans.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (spans[middle][1] <= at) low = middle + 1;
+      else high = middle;
+    }
+    return low < spans.length && spans[low][0] <= at;
   }
 
   private codeRunsOf(size: number): number[] {
@@ -358,6 +397,13 @@ class DelimiterIndex {
     }
     return this.codeRuns.get(size) ?? [];
   }
+}
+
+/** Whether the character at `at` follows an odd run of backslashes, which makes it literal. */
+function escaped(text: string, at: number): boolean {
+  let slashes = 0;
+  while (text[at - 1 - slashes] === '\\') slashes++;
+  return slashes % 2 === 1;
 }
 
 /** The first value in sorted `values` that is at least `floor`, or null. */
