@@ -9,7 +9,7 @@ import type {
 } from '../../../application/ports/contentAnalyzer';
 import type { Logger } from '../../../application/ports/logger';
 import type { GeminiClientProvider } from './geminiClient';
-import { mapGeminiError } from './geminiErrorMapper';
+import { mapGeminiError, mapGeminiVideoError } from './geminiErrorMapper';
 import { DEFAULT_TEXT_MODELS_BY_TASK } from './geminiModels';
 import { callWithModelFallback } from './modelFallback';
 
@@ -45,7 +45,10 @@ export class GeminiContentAnalyzer implements ContentAnalyzer {
       models: this.models,
       logger: this.logger,
       operationName: 'analyze',
-      mapError: (error) => mapGeminiError(error, 'Failed to process content with Gemini.'),
+      mapError: (error) =>
+        videoUrl
+          ? mapGeminiVideoError(error, 'Failed to process content with Gemini.')
+          : mapGeminiError(error, 'Failed to process content with Gemini.'),
       operation: async (model) => {
         // The video goes first, then the files, then the question.
         const parts: Part[] = [
