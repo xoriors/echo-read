@@ -326,7 +326,7 @@ class DelimiterIndex {
   /** An inline code span opening at `index`: closed by a run of exactly as many backticks. */
   codeAt(index: number): { inner: string; end: number } | null {
     const { text } = this;
-    if (index > 0 && text[index - 1] === '`') return null;
+    if ((index > 0 && text[index - 1] === '`') || escaped(text, index)) return null;
     let size = 0;
     while (text[index + size] === '`') size++;
     const found = firstAtLeast(this.codeRunsOf(size), index + size + 1);
@@ -389,9 +389,12 @@ class DelimiterIndex {
       for (let at = text.indexOf('`'); at >= 0; ) {
         let run = 0;
         while (text[at + run] === '`') run++;
-        const list = this.codeRuns.get(run) ?? [];
-        list.push(at);
-        this.codeRuns.set(run, list);
+        // An escaped backtick is a character, not a delimiter.
+        if (!escaped(text, at)) {
+          const list = this.codeRuns.get(run) ?? [];
+          list.push(at);
+          this.codeRuns.set(run, list);
+        }
         at = text.indexOf('`', at + run);
       }
     }

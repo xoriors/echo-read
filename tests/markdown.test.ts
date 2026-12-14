@@ -102,6 +102,8 @@ let everyPrivateUse = '';
 for (let code = 0xe000; code <= 0xf8ff; code++) everyPrivateUse += String.fromCharCode(code);
 check(freeTokenBase(`${everyPrivateUse} [S3]`, 2) === null, 'with no free placeholder range, none is offered');
 
+check(plainTextOf('\\`**bold**\\`') === '`bold`', 'escaped backticks do not hide emphasis between them');
+
 const inline = parseInline('Uses **LoRA** and `rank`');
 check(inline.plain === 'Uses LoRA and rank' && inline.spans.some((span) => span.bold), 'inline lines read bold and code');
 
