@@ -114,10 +114,21 @@ const CODE_SPANS = /(```[\s\S]*?(?:```|$)|`[^`\n]*`)/;
 export function chatAnswerScript(turn: PaperChatTurn): string {
   const withoutCode = turn.text.replace(/```[\s\S]*?(?:```|$)/g, ' A code sketch is shown on screen. ');
   const pieces = splitCitations(withoutCode);
+  const isCitation = (index: number): boolean => index >= 0 && index < pieces.length && !('text' in pieces[index]);
   const spoken = pieces
-    // A citation takes the space before it along, so `**result [S3]**` keeps
-    // its closing stars against the word and still reads as emphasis.
-    .map((piece, index) => ('text' in piece ? (pieces[index + 1] && !('text' in pieces[index + 1]) ? piece.text.replace(/[ \t]+$/, '') : piece.text) : ''))
+    .map((piece, index) => {
+      if (!('text' in piece)) return '';
+      let text = piece.text;
+      // A citation takes the space beside it along, so emphasis around it
+      // still touches its words: `**result [S3]**` and `**[S3] result**`
+      // both become `**result**`.
+      if (isCitation(index + 1)) text = text.replace(/[ \t]+$/, '');
+      if (isCitation(index - 1)) {
+        const before = pieces[index - 2];
+        if (before && 'text' in before && /[*_]$/.test(before.text)) text = text.replace(/^[ \t]+/, '');
+      }
+      return text;
+    })
     .join('')
     .replace(/^\s*[-*]\s+/gm, '')
     .replace(/`([^`]*)`/g, '$1')

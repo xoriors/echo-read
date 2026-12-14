@@ -85,6 +85,9 @@ check(bracketed.plain === 'a[b after' && bracketed.blocks[0].spans[0].href === '
 const answer = plainTextOf(chatAnswerScript({ text: 'The **key result [S3]** holds [S4].' } as Parameters<typeof chatAnswerScript>[0]));
 check(answer === 'The key result holds.', `an answer read-along drops citations and the stars around them (got "${answer}")`);
 
+const leading = plainTextOf(chatAnswerScript({ text: 'The **[S3] key result** holds.' } as Parameters<typeof chatAnswerScript>[0]));
+check(leading === 'The key result holds.', `a citation just inside the opening stars is dropped cleanly too (got "${leading}")`);
+
 const inline = parseInline('Uses **LoRA** and `rank`');
 check(inline.plain === 'Uses LoRA and rank' && inline.spans.some((span) => span.bold), 'inline lines read bold and code');
 
