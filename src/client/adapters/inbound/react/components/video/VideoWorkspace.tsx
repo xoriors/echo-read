@@ -98,7 +98,7 @@ export function VideoWorkspace({
   // beside them and kept in view. Narrow screens: the player first, then the
   // notes, then the rest; the aside dissolves so its parts can be reordered.
   return (
-    <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_22rem] items-start">
+    <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_26rem] xl:grid-cols-[minmax(0,1fr)_minmax(30rem,38%)] items-start">
       <div className="order-2 lg:order-none min-w-0">{notesCard}</div>
       <aside className="contents lg:flex lg:flex-col lg:gap-4 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto">
         {createPlayer && (
