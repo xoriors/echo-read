@@ -652,7 +652,9 @@ export default function App(): React.JSX.Element {
 
   return (
     <div className="bg-page min-h-screen text-fg font-sans flex flex-col items-center p-4 sm:p-6 md:p-8">
-      <div className={`w-full ${openDocument?.video && !openDocument.paper && !openDocument.learning ? 'max-w-6xl' : 'max-w-4xl'}`}>
+      {/* A video's notes and player take the whole window: the notes read
+          better with room, and the player is worth seeing at a real size. */}
+      <div className={`w-full ${openDocument?.video && !openDocument.paper && !openDocument.learning ? 'max-w-none' : 'max-w-4xl'}`}>
         <AppHeader onOpenLibrary={() => setLibraryOpen(true)} />
 
         <SourcePanel
