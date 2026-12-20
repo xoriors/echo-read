@@ -1,0 +1,36 @@
+# Deploys main to Fly.io (app `echo-read`, see fly.toml) on every push to main.
+#
+# Does the same thing as `npm run deploy`, but on GitHub's runners: the image is
+# built by Fly's remote builder and GIT_SHA is passed as a build arg, so the
+# short commit hash still shows in the app's footer.
+#
+# Requires one repository secret:
+#   FLY_API_TOKEN  a deploy token for the app, made with
+#                  `fly tokens create deploy -a echo-read`
+#
+# Can also be run by hand: Actions → Deploy to Fly → Run workflow.
+name: Deploy to Fly
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# One deploy at a time. A newer push waits for the running deploy rather than
+# cancelling it halfway, so the app is never left mid-rollout.
+concurrency:
+  group: fly-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+
+      - name: Deploy
+        run: flyctl deploy --remote-only --build-arg GIT_SHA=$(git rev-parse --short HEAD)
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
