@@ -85,7 +85,7 @@ export class CardSpeaker {
     this.stop();
     const mine = this.token;
     this.speaking = true;
-    this.mediaControls.handle({ pause: () => this.stop() });
+    this.mediaControls.handle(this, { pause: () => this.stop() });
 
     try {
       this.status.publish(status);
@@ -100,11 +100,7 @@ export class CardSpeaker {
     } catch {
       this.status.publish('Could not read that aloud.');
     } finally {
-      if (this.token === mine) {
-        this.speaking = false;
-        this.audio.stop();
-        this.status.publish('');
-      }
+      if (this.token === mine) this.stop();
     }
   }
 
@@ -114,20 +110,18 @@ export class CardSpeaker {
     this.audio.stop();
     this.cutOff?.();
     this.cutOff = null;
+    this.mediaControls.handle(this, null);
     this.status.publish('');
   }
 
   /** Returns false when a newer request has superseded this one. */
   private async play(text: string, mine: number): Promise<boolean> {
     // Held until the voice arrives, so a page in the background stays awake.
-    this.audio.hold((playing) => this.onInterruption(playing, mine));
+    this.audio.hold(this.onInterruption);
     const samples = await this.speech.synthesize(text, this.voice);
     if (this.token !== mine) return false;
 
-    const clip = await this.audio.decode(samples);
-    if (this.token !== mine) return false;
-
-    return this.playOut(clip, mine);
+    return this.playOut(this.audio.decode(samples), mine);
   }
 
   /**
@@ -139,13 +133,13 @@ export class CardSpeaker {
   private async playOut(clip: AudioClip, mine: number): Promise<boolean> {
     await new Promise<void>((resolve) => {
       this.cutOff = resolve;
-      this.audio.play(clip, 0, resolve, (playing) => this.onInterruption(playing, mine));
+      this.audio.play(clip, 0, resolve, this.onInterruption);
     });
     return this.token === mine;
   }
 
   /** A card is short: one the phone interrupts is over, not left half said. */
-  private onInterruption(playing: boolean, mine: number): void {
-    if (!playing && this.token === mine) this.stop();
-  }
+  private readonly onInterruption = (playing: boolean): void => {
+    if (!playing) this.stop();
+  };
 }

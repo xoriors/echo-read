@@ -7,8 +7,8 @@
  * intact, the clock reads true, and the output knows the difference between a
  * pause the app asked for and one the phone imposed.
  */
-import { MediaElementAudioOutput } from '../src/client/adapters/outbound/audio/mediaElementAudioOutput';
-import { FakeAudioElement, settle } from './fakes/audioElement';
+import type { MediaElementAudioOutput } from '../src/client/adapters/outbound/audio/mediaElementAudioOutput';
+import { FakeAudioElement, outputOver, settle } from './fakes/audioElement';
 
 const failures: string[] = [];
 const check = (ok: boolean, label: string): void => {
@@ -25,13 +25,13 @@ new DataView(samples.buffer).setInt16(RATE * 4 * 2, 1234, true);
 
 const setUp = (): { element: FakeAudioElement; output: MediaElementAudioOutput } => {
   const element = new FakeAudioElement();
-  return { element, output: new MediaElementAudioOutput(RATE, () => element as unknown as HTMLAudioElement) };
+  return { element, output: outputOver(element) };
 };
 
 // --- The file the element is given ------------------------------------------------
 {
   const { element, output } = setUp();
-  const clip = await output.decode(samples);
+  const clip = output.decode(samples);
   check(clip.durationSeconds === 10, 'a clip knows its length');
 
   output.play(clip, 0);
@@ -47,27 +47,28 @@ const setUp = (): { element: FakeAudioElement; output: MediaElementAudioOutput }
   );
   check(bytes.length === HEADER + samples.length, 'with every sample in it');
 
+  check(view.getInt16(HEADER + RATE * 4 * 2, true) === 1234, 'each in its place');
+
   output.play(clip, 4);
-  const tail = await element.bytes();
-  check(new DataView(tail.buffer).getInt16(HEADER, true) === 1234, 'starting partway begins at exactly that sample');
-  element.currentTime = 1.5;
-  check(output.positionSeconds() === 5.5, 'and the position counts from the start of the clip');
+  check(element.currentTime === 4 && output.positionSeconds() === 4, 'starting partway starts there');
+  check(element.sources.length === 1, 'without loading the same clip again');
 }
 
 // --- Ending and stopping ------------------------------------------------------------
 {
   const { element, output } = setUp();
-  const clip = await output.decode(samples);
+  const clip = output.decode(samples);
   let ended = 0;
   const changes: boolean[] = [];
   output.play(clip, 0, () => ended++, (playing) => changes.push(playing));
+  element.currentTime = 10;
   element.finish();
   check(ended === 1, 'a clip that plays out reports its end once');
   check(output.positionSeconds() === 10, 'and rests at its end');
   check(changes.length === 0, 'and the end is not mistaken for a pause');
 
   output.play(clip, 2, () => ended++, (playing) => changes.push(playing));
-  element.currentTime = 1;
+  element.currentTime = 3;
   output.stop();
   await settle();
   check(ended === 1 && changes.length === 0, 'stopping reports neither an end nor a pause');
@@ -83,30 +84,26 @@ const setUp = (): { element: FakeAudioElement; output: MediaElementAudioOutput }
   check(ended === 2, 'unless it is stopped first');
 }
 
-// --- The same element throughout ------------------------------------------------------
+// --- Replacing clips ------------------------------------------------------
 {
-  let made = 0;
-  const element = new FakeAudioElement();
-  const output = new MediaElementAudioOutput(RATE, () => (made++, element as unknown as HTMLAudioElement));
+  const { element, output } = setUp();
   const revoked: string[] = [];
   const revoke = URL.revokeObjectURL;
   URL.revokeObjectURL = (url) => (revoked.push(url), revoke.call(URL, url));
-  const clip = await output.decode(samples);
+  const clip = output.decode(samples);
   output.play(clip, 0);
   output.hold();
   output.play(clip, 0);
   output.hold();
   output.play(clip, 0);
   URL.revokeObjectURL = revoke;
-  check(made === 1, 'one element plays everything, so the phone sees one unbroken player');
-  check(revoked.length === 2 && revoked[0] === element.sources[0] && revoked[1] === element.sources[2], 'the address of a finished clip is released');
-  check(element.sources[1] === element.sources[3], 'and the silence is made once');
+  check(revoked.join() === element.sources.slice(0, -1).join(), 'the address of everything that was replaced is released');
 }
 
 // --- Holding the place between clips -----------------------------------------------------
 {
   const { element, output } = setUp();
-  const clip = await output.decode(samples);
+  const clip = output.decode(samples);
   output.play(clip, 0);
   element.currentTime = 7;
   output.hold();
@@ -127,7 +124,7 @@ const setUp = (): { element: FakeAudioElement; output: MediaElementAudioOutput }
 // --- Interruptions ---------------------------------------------------------------------------
 {
   const { element, output } = setUp();
-  const clip = await output.decode(samples);
+  const clip = output.decode(samples);
   const changes: boolean[] = [];
   output.play(clip, 0, undefined, (playing) => changes.push(playing));
   element.pause();
@@ -166,7 +163,7 @@ const setUp = (): { element: FakeAudioElement; output: MediaElementAudioOutput }
   const { element, output } = setUp();
   output.setPlaybackRate(1.5);
   output.setVolume(0.25);
-  const clip = await output.decode(samples);
+  const clip = output.decode(samples);
   output.play(clip, 0);
   check(element.playbackRate === 1.5, 'a speed chosen before the first clip applies to it');
   check(element.volume === 0.25 && !element.muted, 'and so does the volume');

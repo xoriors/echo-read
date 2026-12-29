@@ -5,8 +5,6 @@ import { ApiClient } from '../adapters/outbound/http/apiClient';
 import { HttpContentGateway } from '../adapters/outbound/http/httpContentGateway';
 import { HttpPaperGateway } from '../adapters/outbound/http/httpPaperGateway';
 import { HttpSpeechGateway } from '../adapters/outbound/http/httpSpeechGateway';
-import type { AudioOutput } from '../application/ports/audioOutput';
-import type { MediaControls } from '../application/ports/mediaControls';
 import type { SpeechGateway } from '../application/ports/speechGateway';
 import { HttpStudyGateway } from '../adapters/outbound/http/httpStudyGateway';
 import { DEFAULT_VOICE, NARRATION_VOICES } from '../../shared/domain/voice';
@@ -22,6 +20,7 @@ import type { VideoPlayerFactory } from '../application/ports/videoPlayer';
 import type { VideoQaRepository } from '../application/ports/videoQaRepository';
 import { CardSpeaker } from '../application/cardSpeaker';
 import { NarrationPlayer } from '../application/narrationPlayer';
+import { VideoPlayback } from '../application/videoPlayback';
 import { VolumeControl } from '../application/volumeControl';
 import type { PaperChatRepository } from '../application/ports/paperChatRepository';
 import type { PaperDeckRepository } from '../application/ports/paperDeckRepository';
@@ -50,10 +49,8 @@ export interface AppContainer {
   voices: readonly string[];
   /** Speech on its own, for voicing a paper's explainer video. */
   speech: SpeechGateway;
-  /** A speaker of its own, for the explainer video's soundtrack. */
-  createAudioOutput: () => AudioOutput;
-  /** The lock screen and headset buttons, taken by whatever is speaking. */
-  mediaControls: MediaControls;
+  /** The sound of a paper's explainer video. */
+  videoPlayback: VideoPlayback;
   /** Questions about an analysed video. */
   videoQuestions: VideoQuestionGateway;
   /** Questions asked about videos, kept between visits. */
@@ -78,10 +75,12 @@ export function createAppContainer(): AppContainer {
   const cardAudio = new MediaElementAudioOutput();
 
   const narrationAudio = new MediaElementAudioOutput();
+  const videoAudio = new MediaElementAudioOutput();
   const mediaControls = new MediaSessionControls();
   const volume = new VolumeControl(new LocalStorageVolumeRepository());
   volume.attach(narrationAudio);
   volume.attach(cardAudio);
+  volume.attach(videoAudio);
 
   const player = new NarrationPlayer({
     speech,
@@ -110,7 +109,6 @@ export function createAppContainer(): AppContainer {
     status,
     voices: NARRATION_VOICES,
     speech,
-    createAudioOutput: () => new MediaElementAudioOutput(),
-    mediaControls,
+    videoPlayback: new VideoPlayback(videoAudio, mediaControls),
   };
 }

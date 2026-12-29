@@ -12,20 +12,10 @@ export const BYTES_PER_SAMPLE = 2;
 const INT16_FULL_SCALE = 32768;
 
 /** Signed 16-bit samples as floats, -1 to 1. */
-export function pcm16ToFloat(bytes: Uint8Array): Float32Array {
-  const pcm = new Int16Array(bytes.buffer, bytes.byteOffset, Math.floor(bytes.byteLength / BYTES_PER_SAMPLE));
+export function pcm16ToFloat(pcm: Int16Array): Float32Array<ArrayBuffer> {
   const samples = new Float32Array(pcm.length);
   for (let i = 0; i < pcm.length; i++) samples[i] = pcm[i] / INT16_FULL_SCALE;
   return samples;
-}
-
-/** The inverse of {@link pcm16ToFloat}: the same samples come back exactly. */
-export function floatToPcm16(samples: Float32Array): Uint8Array {
-  const pcm = new Int16Array(samples.length);
-  for (let i = 0; i < samples.length; i++) {
-    pcm[i] = Math.max(-INT16_FULL_SCALE, Math.min(INT16_FULL_SCALE - 1, Math.round(samples[i] * INT16_FULL_SCALE)));
-  }
-  return new Uint8Array(pcm.buffer);
 }
 
 /**

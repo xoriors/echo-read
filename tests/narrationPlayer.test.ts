@@ -47,7 +47,7 @@ class FakeAudio implements AudioOutput {
   private onEnded: (() => void) | null = null;
   private onPlayingChange: ((playing: boolean) => void) | null = null;
 
-  async decode(samples: Uint8Array): Promise<AudioClip> {
+  decode(samples: Uint8Array): AudioClip {
     return { durationSeconds: samples.byteLength / 2 / 100 };
   }
 
@@ -135,7 +135,7 @@ const player = new NarrationPlayer({
   ticker,
   status: new SilentStatus(),
   defaultVoice: 'Kore',
-  mediaControls: { handle: (actions) => void (mediaButtons = actions) },
+  mediaControls: { handle: (_owner, actions) => void (mediaButtons = actions) },
 });
 
 const part = (index: number): string => player.document.chunkAt(index)?.text ?? '';
@@ -236,7 +236,7 @@ check(player.getSnapshot().state === PlaybackState.Idle, 'the end of the last pa
     ticker: new HandTicker(),
     status: new SilentStatus(),
     defaultVoice: 'Kore',
-    mediaControls: { handle: (actions) => void (buttons = actions) },
+    mediaControls: { handle: (_owner, actions) => void (buttons = actions) },
   });
   void late.load(ARTICLE);
   await settle();

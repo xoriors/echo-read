@@ -8,7 +8,7 @@ import type { PaperDeck } from '../../../../../../shared/domain/paperSlides';
 import { clockTime } from '../../../../../../shared/domain/paperVideo';
 import { chatKey } from '../../../../../domain/paperChats';
 import { downloadBlob } from '../../../../outbound/browser/browserApis';
-import { VideoPlayback, canExportVideo, exportVideo, prepareVideo, type PreparedVideo } from '../../../../outbound/video/explainerVideo';
+import { canExportVideo, exportVideo, prepareVideo, type PreparedVideo } from '../../../../outbound/video/explainerVideo';
 import { useContainer } from '../../ContainerContext';
 import { CloseIcon, DownloadIcon, LoaderIcon, PauseIcon, PlayIcon } from '../icons';
 import { VolumeControl } from '../VolumeControl';
@@ -38,17 +38,18 @@ interface PaperVideoProps {
  * Keys: Space play/pause, ←/→ five seconds, C captions, Esc close.
  */
 export function PaperVideo({ brief, deck, voice, onClose }: PaperVideoProps): React.JSX.Element {
-  const { speech, player, volume, createAudioOutput, mediaControls } = useContainer();
+  const { speech, player, videoPlayback: playback } = useContainer();
   const [video, setVideo] = useState<PreparedVideo | null>(null);
   const [voiced, setVoiced] = useState<{ done: number; total: number }>({ done: 0, total: deck.slides.length });
   const [error, setError] = useState<string | null>(null);
-  const [playing, setPlaying] = useState(false);
+  const [sounding, setSounding] = useState(false);
+  /** Waiting for the soundtrack counts as playing it, but not on the button. */
+  const playing = sounding && video !== null;
   const [time, setTime] = useState(0);
   const [captions, setCaptions] = useState(true);
   const [exporting, setExporting] = useState<number | null>(null);
   const [exported, setExported] = useState<string | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const playback = useRef<VideoPlayback | null>(null);
   const abort = useRef<AbortController | null>(null);
   const root = useRef<HTMLDivElement>(null);
 
@@ -56,12 +57,8 @@ export function PaperVideo({ brief, deck, voice, onClose }: PaperVideoProps): Re
   useEffect(() => {
     // The page's own narration would talk over the video.
     player.pause();
-    // Making the video takes a while. A phone keeps the page going for it, in
-    // the background too, only while it is playing something.
-    const speaker = createAudioOutput();
-    const detachVolume = volume.attach(speaker);
-    mediaControls.handle({ pause: () => speaker.stop() });
-    speaker.hold();
+    playback.onPlayingChange = setSounding;
+    playback.open();
     const key = `${chatKey(brief)}|${deck.madeAt}|${voice}`;
     let making = prepared.get(key);
     if (!making) {
@@ -78,26 +75,20 @@ export function PaperVideo({ brief, deck, voice, onClose }: PaperVideoProps): Re
     making
       .then((ready) => {
         if (cancelled) return;
-        const audio = new VideoPlayback(ready.soundtrack, ready.timeline.duration, speaker, mediaControls);
-        audio.onPlayingChange = setPlaying;
-        playback.current = audio;
+        playback.load(new Uint8Array(ready.soundtrack.buffer));
         setVideo(ready);
-        void audio.play(0).catch(() => undefined);
       })
       .catch((failure: unknown) => {
         if (cancelled) return;
-        speaker.stop();
+        playback.close();
         setError(messageOf(failure));
       });
     return () => {
       cancelled = true;
-      detachVolume();
-      speaker.stop();
-      playback.current?.close();
-      playback.current = null;
+      playback.close();
       abort.current?.abort();
     };
-  }, [brief, createAudioOutput, deck, mediaControls, player, speech, voice, volume]);
+  }, [brief, deck, playback, player, speech, voice]);
 
   // Draw the frame for the playback's time, every animation frame.
   useEffect(() => {
@@ -107,7 +98,7 @@ export function PaperVideo({ brief, deck, voice, onClose }: PaperVideoProps): Re
     let frame = 0;
     let shownSecond = -1;
     const tick = (): void => {
-      const now = playback.current?.time ?? 0;
+      const now = playback.time;
       video.scene.captions = captions;
       video.scene.draw(ctx, now);
       // The clock under the video moves in whole seconds; no need to re-render more.
@@ -119,7 +110,7 @@ export function PaperVideo({ brief, deck, voice, onClose }: PaperVideoProps): Re
     };
     tick();
     return () => cancelAnimationFrame(frame);
-  }, [video, captions]);
+  }, [video, captions, playback]);
 
   useEffect(() => {
     root.current?.focus();
@@ -131,19 +122,18 @@ export function PaperVideo({ brief, deck, voice, onClose }: PaperVideoProps): Re
   }, []);
 
   const toggle = useCallback(() => {
-    const audio = playback.current;
-    if (!audio) return;
-    if (audio.playing) audio.pause();
-    else void audio.play(audio.time >= (video?.timeline.duration ?? 0) - 0.1 ? 0 : audio.time);
-  }, [video]);
+    if (!video) return;
+    if (playback.playing) playback.pause();
+    else playback.play(playback.time >= video.timeline.duration - 0.1 ? 0 : playback.time);
+  }, [playback, video]);
   const seek = useCallback((to: number) => {
-    playback.current?.seek(to);
+    playback.seek(to);
     setTime(to);
-  }, []);
+  }, [playback]);
 
   const download = async (): Promise<void> => {
     if (!video || exporting !== null) return;
-    playback.current?.pause();
+    playback.pause();
     setError(null);
     setExported(null);
     setExporting(0);

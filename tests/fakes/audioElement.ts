@@ -1,3 +1,5 @@
+import { MediaElementAudioOutput } from '../../src/client/adapters/outbound/audio/mediaElementAudioOutput';
+
 /**
  * An `<audio>` element for Node, driven by hand.
  *
@@ -8,11 +10,9 @@
  */
 export class FakeAudioElement extends EventTarget {
   currentTime = 0;
-  duration = NaN;
   volume = 1;
   muted = false;
   loop = false;
-  preload = '';
   paused = true;
   ended = false;
   playbackRate = 1;
@@ -68,6 +68,17 @@ export class FakeAudioElement extends EventTarget {
   async bytes(): Promise<Uint8Array> {
     return new Uint8Array(await (await fetch(this.address)).arrayBuffer());
   }
+}
+
+/** The production output over a fake element. */
+export const outputOver = (element: FakeAudioElement): MediaElementAudioOutput =>
+  new MediaElementAudioOutput(element as unknown as HTMLAudioElement);
+
+/** From here on a timer throws: a page nobody is looking at cannot count on one. */
+export function takeTimersAway(): void {
+  globalThis.setTimeout = (() => {
+    throw new Error('a hidden page cannot count on timers');
+  }) as unknown as typeof setTimeout;
 }
 
 /** Lets every pending promise chain run to its next await. */

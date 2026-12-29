@@ -1,18 +1,16 @@
 import type { PaperBrief } from '../../../../shared/domain/paperBrief';
 import type { PaperDeck } from '../../../../shared/domain/paperSlides';
 import { VIDEO_FPS, VIDEO_HEIGHT, VIDEO_WIDTH, videoTimeline, type VideoTimeline } from '../../../../shared/domain/paperVideo';
-import type { AudioClip, AudioOutput } from '../../../application/ports/audioOutput';
-import type { MediaControls } from '../../../application/ports/mediaControls';
 import type { SpeechGateway } from '../../../application/ports/speechGateway';
-import { NARRATION_SAMPLE_RATE, floatToPcm16, pcm16ToFloat } from '../audio/pcm';
+import { BYTES_PER_SAMPLE, NARRATION_SAMPLE_RATE, pcm16ToFloat } from '../audio/pcm';
 import { VideoScene, type VideoAssets, type VideoPicture } from './videoScene';
 
 /** A deck ready to watch or export: the scene, its clock, and its whole soundtrack. */
 export interface PreparedVideo {
   scene: VideoScene;
   timeline: VideoTimeline;
-  /** Mono samples at the narration rate, silence where nothing is said. */
-  soundtrack: Float32Array;
+  /** Mono 16-bit samples at the narration rate, silence where nothing is said. */
+  soundtrack: Int16Array;
 }
 
 /** Slides voiced at once; the speech service is happier with a few at a time. */
@@ -95,7 +93,8 @@ export async function prepareVideo(
   let voiced = 0;
   const [clips, assets] = await Promise.all([
     mapLimited(deck.slides, SPEECH_CONCURRENCY, async (slide) => {
-      const samples = pcm16ToFloat(await speech.synthesize(slide.narration, voice));
+      const bytes = await speech.synthesize(slide.narration, voice);
+      const samples = new Int16Array(bytes.buffer, bytes.byteOffset, Math.floor(bytes.byteLength / BYTES_PER_SAMPLE));
       onProgress?.(++voiced, deck.slides.length);
       return samples;
     }),
@@ -105,87 +104,11 @@ export async function prepareVideo(
     deck,
     clips.map((clip) => clip.length / NARRATION_SAMPLE_RATE),
   );
-  const soundtrack = new Float32Array(Math.ceil(timeline.duration * NARRATION_SAMPLE_RATE));
+  const soundtrack = new Int16Array(Math.ceil(timeline.duration * NARRATION_SAMPLE_RATE));
   for (const segment of timeline.segments) {
     if (segment.kind === 'slide') soundtrack.set(clips[segment.deckIndex], Math.floor(segment.speechStart * NARRATION_SAMPLE_RATE));
   }
   return { scene: new VideoScene(brief, deck, timeline, assets, { captions, fontFamily }), timeline, soundtrack };
-}
-
-/**
- * Plays a prepared video's soundtrack and reports the time, which the frames
- * follow. The sound goes on when the page is out of sight and no frame is
- * drawn; the picture catches up when it is seen again.
- */
-export class VideoPlayback {
-  private clip: AudioClip | null = null;
-  private active = false;
-  private pausedAt = 0;
-  /** Bumped by every play and pause, so a start overtaken by either is dropped. */
-  private request = 0;
-  /** Hears every change, whether the app, the phone or the end made it. */
-  onPlayingChange: ((playing: boolean) => void) | null = null;
-
-  constructor(
-    private readonly soundtrack: Float32Array,
-    private readonly duration: number,
-    private readonly audio: AudioOutput,
-    private readonly mediaControls: MediaControls,
-  ) {}
-
-  get playing(): boolean {
-    return this.active;
-  }
-
-  get time(): number {
-    return this.active ? Math.min(this.duration, this.audio.positionSeconds()) : this.pausedAt;
-  }
-
-  async play(from = this.pausedAt): Promise<void> {
-    const request = ++this.request;
-    this.clip ??= await this.audio.decode(floatToPcm16(this.soundtrack));
-    if (request !== this.request) return;
-    this.mediaControls.handle({ play: () => void this.play(), pause: () => this.pause() });
-    this.startFrom(from);
-  }
-
-  pause(): void {
-    this.request++;
-    this.settle(this.time);
-    this.audio.stop();
-  }
-
-  seek(to: number): void {
-    this.pausedAt = Math.max(0, Math.min(to, this.duration));
-    if (this.active) this.startFrom(this.pausedAt);
-  }
-
-  close(): void {
-    this.pause();
-    this.mediaControls.handle(null);
-  }
-
-  private startFrom(from: number): void {
-    const start = Math.max(0, Math.min(from, this.duration - 0.05));
-    this.audio.play(
-      this.clip!,
-      start,
-      () => this.settle(this.duration),
-      (playing) => (playing ? this.setActive(true) : this.settle(this.audio.positionSeconds())),
-    );
-    this.setActive(true);
-  }
-
-  private settle(at: number): void {
-    this.pausedAt = at;
-    this.setActive(false);
-  }
-
-  private setActive(active: boolean): void {
-    if (this.active === active) return;
-    this.active = active;
-    this.onPlayingChange?.(active);
-  }
 }
 
 /** True when this browser can encode a video file at all. */
@@ -229,7 +152,7 @@ export async function exportVideo(
     // The soundtrack, resampled to 48 kHz, which every audio encoder takes.
     const offline = new OfflineAudioContext(1, Math.ceil(prepared.timeline.duration * 48_000), 48_000);
     const buffer = offline.createBuffer(1, prepared.soundtrack.length, NARRATION_SAMPLE_RATE);
-    buffer.copyToChannel(prepared.soundtrack as Float32Array<ArrayBuffer>, 0);
+    buffer.copyToChannel(pcm16ToFloat(prepared.soundtrack), 0);
     const source = offline.createBufferSource();
     source.buffer = buffer;
     source.connect(offline.destination);

@@ -7,12 +7,11 @@
  * what a phone in a pocket has, and a whole document must still play through.
  */
 import { AnimationFrameTicker } from '../src/client/adapters/outbound/audio/animationFrameTicker';
-import { MediaElementAudioOutput } from '../src/client/adapters/outbound/audio/mediaElementAudioOutput';
 import { MediaSessionControls } from '../src/client/adapters/outbound/browser/mediaSessionControls';
-import { VideoPlayback } from '../src/client/adapters/outbound/video/explainerVideo';
 import { NarrationPlayer } from '../src/client/application/narrationPlayer';
+import { VideoPlayback } from '../src/client/application/videoPlayback';
 import { PlaybackState } from '../src/client/domain/playback';
-import { FakeAudioElement, settle } from './fakes/audioElement';
+import { FakeAudioElement, outputOver, settle, takeTimersAway } from './fakes/audioElement';
 
 const failures: string[] = [];
 const check = (ok: boolean, label: string): void => {
@@ -22,10 +21,7 @@ const check = (ok: boolean, label: string): void => {
 
 globalThis.requestAnimationFrame = () => 0;
 globalThis.cancelAnimationFrame = () => undefined;
-const realTimeout = globalThis.setTimeout;
-globalThis.setTimeout = (() => {
-  throw new Error('a hidden page cannot count on timers');
-}) as unknown as typeof setTimeout;
+takeTimersAway();
 
 const handlers = new Map<string, MediaSessionActionHandler | null>();
 const session = { setActionHandler: (action: string, handler: MediaSessionActionHandler | null) => void handlers.set(action, handler) };
@@ -34,7 +30,7 @@ const controls = new MediaSessionControls(session as unknown as MediaSession);
 // --- A whole document -------------------------------------------------------------
 {
   const element = new FakeAudioElement();
-  const audio = new MediaElementAudioOutput(24_000, () => element as unknown as HTMLAudioElement);
+  const audio = outputOver(element);
   const waiting: Array<() => void> = [];
   const player = new NarrationPlayer({
     speech: { synthesize: () => new Promise((resolve) => waiting.push(() => resolve(new Uint8Array(48_000).fill(1)))) },
@@ -83,26 +79,25 @@ const controls = new MediaSessionControls(session as unknown as MediaSession);
 // --- The explainer video's sound ---------------------------------------------------------
 {
   const element = new FakeAudioElement();
-  const audio = new MediaElementAudioOutput(24_000, () => element as unknown as HTMLAudioElement);
-  const soundtrack = new Float32Array(24_000 * 20);
-  soundtrack[24_000 * 5] = 1000 / 32768;
-  const playback = new VideoPlayback(soundtrack, 20, audio, controls);
+  const playback = new VideoPlayback(outputOver(element), controls);
   const changes: boolean[] = [];
   playback.onPlayingChange = (playing) => changes.push(playing);
 
-  await playback.play(0);
-  check(playback.playing && !element.paused, 'the soundtrack plays through a media element');
+  playback.open();
+  check(!element.paused && element.loop && playback.time === 0, 'the page keeps playing while the video is being made');
+  playback.load(new Uint8Array(48_000 * 20));
+  check(playback.playing && !element.paused && !element.loop, 'and the soundtrack follows on in the same element');
   element.currentTime = 7;
   check(playback.time === 7, 'the picture can follow its time');
-  playback.seek(5);
-  check(new DataView((await element.bytes()).buffer).getInt16(44, true) === 1000 && playback.time === 5, 'seeking lands on the sample');
+  const loads = element.sources.length;
+  for (const to of [8, 6, 5]) playback.seek(to);
+  check(element.currentTime === 5 && playback.time === 5 && element.sources.length === loads, 'dragging the slider seeks, without loading the soundtrack again');
 
   handlers.get('pause')!({ action: 'pause' });
   check(!playback.playing && changes.at(-1) === false, 'the lock screen pauses it and the view hears of it');
   playback.seek(6);
   check(element.paused && playback.time === 6, 'seeking while paused stays paused');
   handlers.get('play')!({ action: 'play' });
-  await settle();
   check(playback.playing && playback.time === 6 && changes.at(-1) === true, 'and plays on from there');
 
   element.pause();
@@ -110,34 +105,46 @@ const controls = new MediaSessionControls(session as unknown as MediaSession);
   void element.play();
   check(playback.playing && changes.at(-1) === true, 'and its end as playing');
 
+  element.currentTime = 20;
   element.finish();
   check(!playback.playing && playback.time === 20 && changes.at(-1) === false, 'the end is the end');
-  await playback.play();
-  check(playback.playing, 'pressing play again plays');
+  playback.play(0);
+  check(playback.playing && playback.time === 0, 'and it can be played again');
   playback.close();
   check(element.paused && !playback.playing, 'closing stops the sound');
-  check(handlers.get('play') === null, 'and gives the media buttons back');
+
+  playback.open();
+  handlers.get('pause')!({ action: 'pause' });
+  playback.load(new Uint8Array(48_000));
+  check(element.paused && !playback.playing, 'a video paused while it was being made does not start by itself');
+  playback.play();
+  check(playback.playing && !element.loop, 'but plays when asked to');
+  playback.close();
 }
 
-// --- Closed before it could start -------------------------------------------------------------
+// --- Who has the media buttons ------------------------------------------------------------------
 {
-  const element = new FakeAudioElement();
-  const audio = new MediaElementAudioOutput(24_000, () => element as unknown as HTMLAudioElement);
-  const playback = new VideoPlayback(new Float32Array(24_000), 1, audio, controls);
-  const starting = playback.play(0);
-  playback.close();
-  await starting;
-  check(!playback.playing && element.plays === 0, 'a video closed while its sound was being readied stays silent');
+  const narration = { name: 'narration' };
+  const video = { name: 'video' };
+  const pressed: string[] = [];
+  const press = (): void => handlers.get('pause')!({ action: 'pause' });
+  controls.handle(narration, { pause: () => pressed.push('narration') });
+  controls.handle(video, { pause: () => pressed.push('video') });
+  press();
+  controls.handle(video, null);
+  press();
+  check(pressed.join() === 'video,narration', 'whoever speaks last has the buttons, and gives them back to the one before');
+  controls.handle(narration, null);
+  check(handlers.get('pause') === null && handlers.get('play') === null, 'until nobody wants them');
 }
 
 // --- A browser without media buttons ---------------------------------------------------------
 {
-  new MediaSessionControls(undefined).handle({ pause: () => undefined });
+  new MediaSessionControls(undefined).handle({}, { pause: () => undefined });
   const partial = { setActionHandler: () => { throw new TypeError('unsupported action'); } };
-  new MediaSessionControls(partial as unknown as MediaSession).handle({ pause: () => undefined });
+  new MediaSessionControls(partial as unknown as MediaSession).handle({}, { pause: () => undefined });
   check(true, 'a browser without media buttons, or without one of them, is fine');
 }
 
-globalThis.setTimeout = realTimeout;
 console.log(failures.length === 0 ? '\nDONE all passed' : `\nDONE ${failures.length} failed`);
 process.exit(failures.length === 0 ? 0 : 1);

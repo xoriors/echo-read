@@ -161,6 +161,7 @@ export class NarrationPlayer {
     this.partialClip = null;
     this.clipStartCharacter = 0;
     this.narration = Narration.empty();
+    this.deps.mediaControls.handle(this, null);
     this.patch({ ...IDLE_SNAPSHOT, voice: this.snapshot.voice, speed: this.snapshot.speed });
   }
 
@@ -179,10 +180,10 @@ export class NarrationPlayer {
     this.deps.audio.stop();
     this.deps.ticker.stop();
     this.awaited = { startCharacter, offsetSeconds: offsetSeconds ?? 0 };
-    this.deps.mediaControls.handle({ play: () => void this.resume(), pause: () => this.pause() });
+    this.deps.mediaControls.handle(this, { play: () => void this.resume(), pause: () => this.pause() });
     // Before anything is awaited: this may be the tap that lets the page play,
     // and in the background it is what keeps the page awake for the answer.
-    if (!this.readyClip(chunkIndex, startCharacter)) this.deps.audio.hold((playing) => this.onHoldChange(token, playing));
+    if (!this.readyClip(chunkIndex, startCharacter)) this.deps.audio.hold(this.onInterruption);
     this.patch({ state: PlaybackState.Buffering, chunkIndex, error: null });
     this.deps.status.publish(`Playing part ${chunkIndex + 1} of ${this.narration.chunkCount}...`);
 
@@ -211,12 +212,7 @@ export class NarrationPlayer {
     this.clipStartCharacter = startCharacter;
     this.currentClip = clip;
     this.deps.audio.setPlaybackRate(this.snapshot.speed);
-    this.deps.audio.play(
-      clip,
-      offset,
-      () => this.finishClip(token),
-      (playing) => this.onInterruption(token, playing),
-    );
+    this.deps.audio.play(clip, offset, () => this.finishClip(token), this.onInterruption);
     this.deps.ticker.start(this.onTick);
 
     this.patch({
@@ -246,9 +242,8 @@ export class NarrationPlayer {
     }
     if (this.snapshot.state !== PlaybackState.Playing) return;
 
-    const positionSeconds = this.deps.audio.positionSeconds();
     this.haltPlayback();
-    this.patch({ state: PlaybackState.Paused, positionSeconds, documentProgress: this.progressAt(positionSeconds) });
+    this.showPaused();
   }
 
   stop(): void {
@@ -334,25 +329,24 @@ export class NarrationPlayer {
     this.patch({ positionSeconds: this.awaited.offsetSeconds, durationSeconds: 0, ...changes });
   }
 
-  /** The phone paused the speaker, or resumed it, without being asked to. */
-  private onInterruption(token: number, playing: boolean): void {
-    if (token !== this.playToken) return;
-
-    if (playing) {
-      this.deps.ticker.start(this.onTick);
-      this.patch({ state: PlaybackState.Playing });
-      return;
-    }
-
-    // The speaker is left as it is, so that the phone can resume it.
+  private showPaused(): void {
     const positionSeconds = this.deps.audio.positionSeconds();
-    this.deps.ticker.stop();
     this.patch({ state: PlaybackState.Paused, positionSeconds, documentProgress: this.progressAt(positionSeconds) });
   }
 
-  private onHoldChange(token: number, playing: boolean): void {
-    if (token === this.playToken && !playing) this.pause();
-  }
+  /** The phone paused the speaker, or resumed it, without being asked to. */
+  private readonly onInterruption = (playing: boolean): void => {
+    if (playing) {
+      this.deps.ticker.start(this.onTick);
+      this.patch({ state: PlaybackState.Playing });
+    } else if (this.snapshot.state === PlaybackState.Buffering) {
+      this.pause();
+    } else {
+      // The speaker is left as it is, so that the phone can resume it.
+      this.deps.ticker.stop();
+      this.showPaused();
+    }
+  };
 
   private readonly onTick = (): void => {
     if (this.snapshot.state !== PlaybackState.Playing || !this.currentClip) return;

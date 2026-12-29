@@ -101,8 +101,8 @@ publishes an immutable snapshot that React binds to with
 **Everything that speaks keeps playing in the background.** Narration, cards
 and the explainer video each play through a `MediaElementAudioOutput`, because
 a phone lets a page run in the background only while a media element is playing.
-Three rules follow. Moving on is driven by the sound ending, never by a frame or
-a timer. Waiting for speech is done with `hold()`, which plays silence, so the
+Three rules follow. Moving on never depends on a frame or a timer: the sound
+ending is enough. Waiting for speech is done with `hold()`, which plays silence, so the
 page never stops being one that plays. And the phone may pause a sound by
 itself, so the output reports what the app did not ask for. The embedded YouTube
 player is the exception: what it does in the background is YouTube's decision.

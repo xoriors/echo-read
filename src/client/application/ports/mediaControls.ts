@@ -8,9 +8,10 @@ export interface MediaActions {
 /**
  * Driven port: the lock screen, the media notification, headset buttons.
  *
- * There is one set of buttons and several things in the app that speak, so
- * whatever starts speaking takes them; `null` gives them back.
+ * There is one set of buttons and several things in the app that speak. The
+ * last to take them has them; when it gives them back, with `null`, they go to
+ * whoever had them before.
  */
 export interface MediaControls {
-  handle(actions: MediaActions | null): void;
+  handle(owner: object, actions: MediaActions | null): void;
 }

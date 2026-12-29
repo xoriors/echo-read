@@ -13,7 +13,7 @@ export interface AudioClip {
  * only it knows how the playback rate warps wall time.
  */
 export interface AudioOutput {
-  decode(samples: Uint8Array): Promise<AudioClip>;
+  decode(samples: Uint8Array): AudioClip;
   /**
    * Starts `clip` from `offsetSeconds`. `onEnded` runs once if the clip plays
    * through to its end, and never if it is stopped first.

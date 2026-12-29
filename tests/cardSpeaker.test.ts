@@ -6,8 +6,7 @@
  */
 import { CardSpeaker, RECALL_PAUSE_SECONDS } from '../src/client/application/cardSpeaker';
 import type { MediaControls, MediaActions } from '../src/client/application/ports/mediaControls';
-import { MediaElementAudioOutput } from '../src/client/adapters/outbound/audio/mediaElementAudioOutput';
-import { FakeAudioElement, settle } from './fakes/audioElement';
+import { FakeAudioElement, outputOver, settle, takeTimersAway } from './fakes/audioElement';
 
 const failures: string[] = [];
 const check = (ok: boolean, label: string): void => {
@@ -16,7 +15,7 @@ const check = (ok: boolean, label: string): void => {
 };
 
 const element = new FakeAudioElement();
-const audio = new MediaElementAudioOutput(24_000, () => element as unknown as HTMLAudioElement);
+const audio = outputOver(element);
 const asked: string[] = [];
 let answer: (() => void) | null = null;
 const speech = {
@@ -28,13 +27,10 @@ const speech = {
 };
 let status = '';
 let actions: MediaActions | null = null;
-const controls: MediaControls = { handle: (next) => void (actions = next) };
+const controls: MediaControls = { handle: (_owner, next) => void (actions = next) };
 const speaker = new CardSpeaker(speech, audio, { publish: (m) => void (status = m), subscribe: () => () => {} }, 'Kore', controls);
 
-const realTimeout = globalThis.setTimeout;
-globalThis.setTimeout = (() => {
-  throw new Error('a hidden page cannot count on timers');
-}) as unknown as typeof setTimeout;
+takeTimersAway();
 
 const playedSeconds = async (): Promise<number> => ((await element.bytes()).length - 44) / 48_000;
 const isSilent = async (): Promise<boolean> => (await element.bytes()).subarray(44).every((byte) => byte === 0);
@@ -81,6 +77,7 @@ check(actions !== null, 'the card takes the media buttons');
 actions!.pause();
 await third;
 check(!speaker.isSpeaking && element.paused, 'whose pause stops the card');
+check(actions === null, 'and a card that is over gives them back');
 
 const fourth = speaker.speakAnswer('Four');
 await settle();
@@ -90,6 +87,5 @@ element.pause();
 await fourth;
 check(!speaker.isSpeaking && status === '', 'an interruption ends the card rather than leaving it hanging');
 
-globalThis.setTimeout = realTimeout;
 console.log(failures.length === 0 ? '\nDONE all passed' : `\nDONE ${failures.length} failed`);
 process.exit(failures.length === 0 ? 0 : 1);
