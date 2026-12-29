@@ -1,9 +1,12 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 
 import { canSetVolume } from '../../../outbound/browser/browserApis';
 import { useContainer } from '../ContainerContext';
 import { useVolume } from '../hooks/useVolume';
 import { SpeakerIcon, SpeakerMutedIcon } from './icons';
+
+/** Asked once: the answer is the phone's, not the component's. */
+let volumeWorks: Promise<boolean> | null = null;
 
 /**
  * Mute button and volume slider, bound to the app-wide volume.
@@ -25,7 +28,10 @@ export function VolumeControl({
   const { volume } = useContainer();
   const { level, muted } = useVolume();
   // A slider that changes nothing is worse than none; muting works everywhere.
-  const [adjustable] = useState(() => canSetVolume());
+  const [adjustable, setAdjustable] = useState(true);
+  useEffect(() => {
+    void (volumeWorks ??= canSetVolume()).then(setAdjustable);
+  }, []);
   const silent = muted || level === 0;
   const percent = Math.round(level * 100);
 

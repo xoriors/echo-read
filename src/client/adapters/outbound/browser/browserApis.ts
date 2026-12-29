@@ -2,11 +2,12 @@
 
 /**
  * Whether a page may turn its own sound down. Not on an iPhone or iPad, where
- * the volume of a media element always reads 1 and only the buttons on the
- * side change what is heard.
+ * only the buttons on the side change what is heard: a volume set by a page is
+ * put back to what it was a moment later.
  */
-export function canSetVolume(element: HTMLMediaElement = document.createElement('audio')): boolean {
+export async function canSetVolume(element: HTMLMediaElement = document.createElement('audio')): Promise<boolean> {
   element.volume = 0.5;
+  await new Promise((resolve) => setTimeout(resolve, 50));
   return element.volume === 0.5;
 }
 

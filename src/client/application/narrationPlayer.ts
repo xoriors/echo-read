@@ -155,6 +155,7 @@ export class NarrationPlayer {
     this.readOnArrival = true;
     if (read && !this.narration.isEmpty) await this.playFrom({ chunkIndex: 0 });
     else this.deps.status.publish('');
+    if (this.narration.isEmpty) this.deps.mediaControls.handle(this, null);
   }
 
   /**
@@ -280,6 +281,7 @@ export class NarrationPlayer {
 
   stop(): void {
     this.haltPlayback();
+    this.clipStartCharacter = 0;
     this.deps.mediaControls.handle(this, null);
     this.patch({ state: PlaybackState.Idle, positionSeconds: 0, documentProgress: this.progressAt(0) });
   }
@@ -432,9 +434,10 @@ export class NarrationPlayer {
   /**
    * Audio for a chunk, optionally starting partway through it.
    *
-   * Only whole chunks are cached and shared. A partial clip belongs to one
-   * seek — caching every tapped position would grow without bound and would
-   * never be reused, since the next tap lands somewhere else.
+   * Requests in flight are shared wherever they start. Of the finished clips,
+   * every whole chunk is kept but only the latest partial one: caching every
+   * tapped position would grow without bound and would never be reused, since
+   * the next tap lands somewhere else.
    */
   private clipFor(index: number, fromCharacter = 0): Promise<AudioClip> {
     const chunk = this.narration.chunkAt(index);

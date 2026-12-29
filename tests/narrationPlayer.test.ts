@@ -319,6 +319,11 @@ check(player.getSnapshot().state === PlaybackState.Idle, 'the end of the last pa
   check(early.getSnapshot().state === PlaybackState.Buffering, 'so that the document is read when it comes');
   early.stop();
   check(buttons === null, 'a narration that was stopped gives the buttons back');
+
+  early.reset();
+  early.expect();
+  void early.load('');
+  check(buttons === null && !speaker.holding, 'and so does a document with nothing in it');
 }
 
 // --- A tapped word, paused before it was made ---------------------------------------
@@ -341,6 +346,15 @@ check(player.getSnapshot().state === PlaybackState.Idle, 'the end of the last pa
   const fromWord = tapped.document.chunkAt(0)!.text.slice(100);
   check(slow.requests.filter(({ text }) => text === fromWord).length === 1, 'pausing and playing while a tapped word is being made does not ask for it twice');
 }
+
+// --- Stopped after a tapped word ----------------------------------------------------
+player.playFromCharacter(player.document.chunks[1].sourceOffset + 100);
+await settle();
+for (const request of speech.requests) request.answer();
+await settle();
+player.stop();
+await player.resume();
+check(player.getSnapshot().documentProgress === player.document.progressAt({ chunkIndex: 1, chunkProgress: 0 }), 'play after stop starts the part over, not at the word tapped before');
 
 // --- Interrupted by the phone ----------------------------------------------------
 void player.playFrom({ chunkIndex: 0 });

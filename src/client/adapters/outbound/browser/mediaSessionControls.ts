@@ -8,8 +8,9 @@ export class MediaSessionControls implements MediaControls {
   constructor(private readonly session: MediaSession | undefined = navigator.mediaSession) {}
 
   handle(owner: object, actions: MediaActions | null): void {
-    this.claims.delete(owner);
+    // Someone who has asked already keeps their place in the queue.
     if (actions) this.claims.set(owner, actions);
+    else this.claims.delete(owner);
 
     const holder = [...this.claims.values()].at(-1);
     this.set('play', holder?.play);

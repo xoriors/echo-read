@@ -34,17 +34,18 @@ export class VideoPlayback {
   open(): void {
     this.clip = null;
     this.pausedAt = 0;
-    this.play();
+    this.start();
   }
 
   /** The soundtrack is ready: it plays, unless it was paused while waiting. */
   load(soundtrack: Uint8Array): void {
     this.clip = this.audio.decode(soundtrack);
-    if (this.active) this.play();
+    if (this.active) this.start();
   }
 
   /** Goes on from where it was, or over again once it has ended. */
   play(): void {
+    if (this.active) return;
     if (this.clip && this.pausedAt >= this.clip.durationSeconds - 0.1) this.pausedAt = 0;
     this.start();
   }

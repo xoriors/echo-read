@@ -46,8 +46,18 @@ check(effectiveVolume({ level: 0.5, muted: false }) === 0.25, 'gain follows the 
 check(effectiveVolume({ level: 0.8, muted: true }) === 0, 'muted is silent whatever the level');
 
 // --- phones that keep the volume to themselves --------------------------------
-check(canSetVolume({ volume: 1 } as HTMLMediaElement), 'an element that takes a volume can be turned down');
-check(!canSetVolume({ get volume() { return 1; }, set volume(_level: number) {} } as HTMLMediaElement), 'one that ignores it, as on an iPhone, cannot');
+check(await canSetVolume({ volume: 1 } as HTMLMediaElement), 'an element that takes a volume can be turned down');
+const iphone = {
+  level: 1,
+  get volume() {
+    return this.level;
+  },
+  set volume(level: number) {
+    this.level = level;
+    queueMicrotask(() => (this.level = 1));
+  },
+};
+check(!(await canSetVolume(iphone as unknown as HTMLMediaElement)), 'one that takes it back a moment later, as on an iPhone, cannot');
 
 // --- control ----------------------------------------------------------------
 {

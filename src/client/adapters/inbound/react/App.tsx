@@ -228,13 +228,22 @@ export default function App(): React.JSX.Element {
     // Fetching can take minutes. What will be read aloud must still start for
     // someone who has put the phone away by then.
     if (form.kind !== 'paper' && !isLearnMode(form.readMode)) player.expect();
-    fetchOwner.current += 1;
+    const owner = ++fetchOwner.current;
+    // Something else may be opened, and listened to, before this one arrives.
+    const isCurrent = () => generation === documentGeneration.current;
+    const done = () => {
+      if (owner === fetchOwner.current) setIsFetching(false);
+    };
     setIsFetching(true);
     setVideoProgress(null);
 
     try {
-      const loaded = await loadContent.execute(commandFor(form, pdfFile, setVideoProgress));
-      setVideoProgress(null);
+      const loaded = await loadContent.execute(
+        commandFor(form, pdfFile, (progress) => {
+          if (isCurrent()) setVideoProgress(progress);
+        }),
+      );
+      done();
       const paper = loaded.paper;
       const entry = libraryService.remember({
         kind: form.kind,
@@ -247,7 +256,10 @@ export default function App(): React.JSX.Element {
         ...(paper ? { paper } : {}),
         ...(loaded.video ? { video: loaded.video } : {}),
       });
+      // It waits in the library instead.
+      if (!isCurrent()) return;
 
+      setVideoProgress(null);
       setStudyPack(null);
       setOpenDocument({
         kind: entry.kind,
@@ -266,7 +278,6 @@ export default function App(): React.JSX.Element {
         paper,
       });
 
-      setIsFetching(false);
       // The paper's own abstract page is a steadier link than whatever was pasted.
       if (paper) showInAddressBar({ kind: 'paper', src: paper.paper.absUrl });
 
@@ -297,9 +308,10 @@ export default function App(): React.JSX.Element {
         await player.load(narratedText(loaded.text, loaded.video));
       }
     } catch (caught) {
+      done();
+      if (!isCurrent()) return;
       setVideoProgress(null);
-      // Unless something else has been opened since, and is being read.
-      if (generation === documentGeneration.current) player.reset();
+      player.reset();
       fail(messageOf(caught));
     }
   }, [fail, holdPaper, libraryService, loadContent, player, setStatus]);
@@ -465,6 +477,8 @@ export default function App(): React.JSX.Element {
   const handleOpenEntry = useCallback(
     async (entry: LibraryEntry) => {
       documentGeneration.current += 1;
+      player.reset();
+      setVideoProgress(null);
       setLibraryOpen(false);
       setError(null);
       setStudyPack(null);

@@ -35,9 +35,13 @@ async function pictureOf(blob: Blob): Promise<VideoPicture> {
     // An SVG through an <img> is a picture only: nothing in it runs.
     const url = URL.createObjectURL(blob);
     const image = new Image();
-    image.src = url;
     try {
-      await image.decode();
+      // Not `decode()`, which a page out of sight may be kept waiting for.
+      await new Promise((resolve, reject) => {
+        image.onload = resolve;
+        image.onerror = () => reject(new Error('Could not load the picture.'));
+        image.src = url;
+      });
     } finally {
       URL.revokeObjectURL(url);
     }
