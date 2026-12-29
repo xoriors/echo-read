@@ -6,30 +6,43 @@ export function decodeBase64(base64: string): Uint8Array {
   return bytes;
 }
 
+/** Sample rate of the PCM the speech gateway delivers. */
+export const NARRATION_SAMPLE_RATE = 24_000;
+export const BYTES_PER_SAMPLE = 2;
 const INT16_FULL_SCALE = 32768;
 
+/** Signed 16-bit samples as floats, -1 to 1. */
+export function pcm16ToFloat(pcm: Int16Array): Float32Array<ArrayBuffer> {
+  const samples = new Float32Array(pcm.length);
+  for (let i = 0; i < pcm.length; i++) samples[i] = pcm[i] / INT16_FULL_SCALE;
+  return samples;
+}
+
 /**
- * Wraps raw signed 16-bit PCM in an `AudioBuffer`.
+ * The 44 bytes that turn raw mono 16-bit PCM into a WAV file.
  *
- * The synthesizer returns headerless samples, so `decodeAudioData` cannot be
- * used — the conversion to float has to be done by hand.
+ * The synthesizer returns headerless samples, which no media element will
+ * play. Putting this in front of them is all it takes: nothing is re-encoded.
  */
-export function pcm16ToAudioBuffer(
-  samples: Uint8Array,
-  context: BaseAudioContext,
-  sampleRate: number,
-  channelCount: number,
-): AudioBuffer {
-  const pcm = new Int16Array(samples.buffer, samples.byteOffset, Math.floor(samples.byteLength / 2));
-  const frameCount = Math.floor(pcm.length / channelCount);
-  const buffer = context.createBuffer(channelCount, frameCount, sampleRate);
+export function wavHeader(pcmByteLength: number, sampleRate: number): Uint8Array<ArrayBuffer> {
+  const header = new Uint8Array(44);
+  const view = new DataView(header.buffer);
+  const tag = (at: number, text: string): void => {
+    for (let i = 0; i < text.length; i++) header[at + i] = text.charCodeAt(i);
+  };
 
-  for (let channel = 0; channel < channelCount; channel++) {
-    const channelData = buffer.getChannelData(channel);
-    for (let frame = 0; frame < frameCount; frame++) {
-      channelData[frame] = pcm[frame * channelCount + channel] / INT16_FULL_SCALE;
-    }
-  }
-
-  return buffer;
+  tag(0, 'RIFF');
+  view.setUint32(4, 36 + pcmByteLength, true);
+  tag(8, 'WAVE');
+  tag(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, 1, true); // mono
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * BYTES_PER_SAMPLE, true);
+  view.setUint16(32, BYTES_PER_SAMPLE, true);
+  view.setUint16(34, BYTES_PER_SAMPLE * 8, true);
+  tag(36, 'data');
+  view.setUint32(40, pcmByteLength, true);
+  return header;
 }

@@ -2,6 +2,7 @@ import { messageOf } from '../../shared/domain/errors';
 import { Narration, type NarrationPosition } from '../domain/narration';
 import { PlaybackState, REWIND_SECONDS } from '../domain/playback';
 import type { AudioClip, AudioOutput } from './ports/audioOutput';
+import type { MediaControls } from './ports/mediaControls';
 import type { SpeechGateway } from './ports/speechGateway';
 import type { StatusChannel, Unsubscribe } from './ports/statusChannel';
 import type { Ticker } from './ports/ticker';
@@ -42,7 +43,16 @@ export interface NarrationPlayerDeps {
   ticker: Ticker;
   status: StatusChannel;
   defaultVoice: string;
+  mediaControls: MediaControls;
 }
+
+/**
+ * How many parts are kept ready after the one playing. Two, so that one slow
+ * answer does not leave a listener in silence. They are asked for one at a
+ * time: the speech service prefers it, and each request can then name the model
+ * the last one was voiced by.
+ */
+const PARTS_AHEAD = 2;
 
 const IDLE_SNAPSHOT: NarrationSnapshot = {
   state: PlaybackState.Idle,
@@ -63,7 +73,7 @@ const IDLE_SNAPSHOT: NarrationSnapshot = {
  * This is the heart of the browser hexagon: it decides *when* to synthesise,
  * what to keep, when to advance and what the transport controls should show.
  * Everything it touches — the network, the speaker, the frame clock — is a
- * port, so none of that reasoning is entangled with React or the Web Audio API.
+ * port, so none of that reasoning is entangled with React or the browser's audio.
  *
  * State is exposed as an immutable snapshot plus a subscription, so the UI can
  * bind to it without the player knowing a view layer exists.
@@ -86,8 +96,13 @@ export class NarrationPlayer {
    * same synthesis again.
    */
   private partialClip: { chunkIndex: number; start: number; clip: AudioClip } | null = null;
-  private readonly inFlight = new Map<number, Promise<AudioClip>>();
+  /** Clips being made, by the chunk and the character they start at. */
+  private readonly inFlight = new Map<string, Promise<AudioClip>>();
+  /** Cleared when the wait for a document is paused, so it is not read out on arrival. */
+  private readOnArrival = true;
   private currentClip: AudioClip | null = null;
+  /** Where in its chunk the clip being waited for is to start. */
+  private awaited = { startCharacter: 0, offsetSeconds: 0 };
 
   /** Bumped whenever cached audio stops being valid (new text or new voice). */
   private contentGeneration = 0;
@@ -124,6 +139,7 @@ export class NarrationPlayer {
     this.partialClip = null;
     this.clipStartCharacter = 0;
     this.narration = Narration.of(text);
+    if (this.narration.isEmpty) this.deps.mediaControls.handle(this, null);
 
     this.patch({
       state: PlaybackState.Idle,
@@ -136,7 +152,23 @@ export class NarrationPlayer {
       error: null,
     });
 
-    if (autoplay && !this.narration.isEmpty) await this.playFrom({ chunkIndex: 0 });
+    const read = autoplay && this.readOnArrival;
+    this.readOnArrival = true;
+    if (read && !this.narration.isEmpty) await this.playFrom({ chunkIndex: 0 });
+    else this.deps.status.publish('');
+  }
+
+  /**
+   * A document to read is on its way: keeps the page playing, and so awake in
+   * the background, until `load` brings it or `reset` gives it up.
+   */
+  expect(): void {
+    this.readOnArrival = true;
+    this.takeMediaButtons();
+    this.deps.audio.hold((playing, why) => {
+      // Refused for want of a tap, there may have been one by then.
+      if (why !== 'refused') this.readOnArrival = playing;
+    });
   }
 
   /** Discards the document entirely, returning to the empty state. */
@@ -149,6 +181,8 @@ export class NarrationPlayer {
     this.partialClip = null;
     this.clipStartCharacter = 0;
     this.narration = Narration.empty();
+    this.readOnArrival = true;
+    this.deps.mediaControls.handle(this, null);
     this.patch({ ...IDLE_SNAPSHOT, voice: this.snapshot.voice, speed: this.snapshot.speed });
   }
 
@@ -166,6 +200,11 @@ export class NarrationPlayer {
 
     this.deps.audio.stop();
     this.deps.ticker.stop();
+    this.awaited = { startCharacter, offsetSeconds: offsetSeconds ?? 0 };
+    this.takeMediaButtons();
+    // Before anything is awaited: this may be the tap that lets the page play,
+    // and in the background it is what keeps the page awake for the answer.
+    if (!this.readyClip(chunkIndex, startCharacter)) this.deps.audio.hold(this.onInterruption);
     this.patch({ state: PlaybackState.Buffering, chunkIndex, error: null });
     this.deps.status.publish(`Playing part ${chunkIndex + 1} of ${this.narration.chunkCount}...`);
 
@@ -173,7 +212,7 @@ export class NarrationPlayer {
     // The next part is requested now, not once this one is playing. The first
     // parts of a document are short — that is what gets audio out quickly —
     // so the head start is what keeps the seam after them from being a stall.
-    void this.prefetch(chunkIndex + 1);
+    void this.readAhead(chunkIndex + 1, token);
 
     let clip: AudioClip;
     try {
@@ -194,7 +233,7 @@ export class NarrationPlayer {
     this.clipStartCharacter = startCharacter;
     this.currentClip = clip;
     this.deps.audio.setPlaybackRate(this.snapshot.speed);
-    this.deps.audio.play(clip, offset, () => this.finishClip(token));
+    this.deps.audio.play(clip, offset, () => this.finishClip(token), this.onInterruption);
     this.deps.ticker.start(this.onTick);
 
     this.patch({
@@ -208,7 +247,10 @@ export class NarrationPlayer {
 
   /** Resumes from wherever the transport currently sits. */
   async resume(): Promise<void> {
-    if (!this.snapshot.isLoaded || this.snapshot.state === PlaybackState.Playing) return;
+    const { isLoaded, state } = this.snapshot;
+    // While buffering it is on its way already, and the position still shown
+    // belongs to the part before.
+    if (!isLoaded || state === PlaybackState.Playing || state === PlaybackState.Buffering) return;
     await this.playFrom({
       chunkIndex: this.snapshot.chunkIndex,
       offsetSeconds: this.snapshot.positionSeconds,
@@ -217,15 +259,31 @@ export class NarrationPlayer {
   }
 
   pause(): void {
+    if (!this.snapshot.isLoaded) {
+      this.readOnArrival = false;
+      this.haltPlayback();
+      return;
+    }
+    if (this.snapshot.state === PlaybackState.Buffering) {
+      this.haltPlayback();
+      this.abandonWait({ state: PlaybackState.Paused });
+      return;
+    }
+    if (this.snapshot.state === PlaybackState.Paused) {
+      // Paused by the phone, perhaps, which would resume it. Not after this.
+      this.haltPlayback();
+      return;
+    }
     if (this.snapshot.state !== PlaybackState.Playing) return;
 
-    const positionSeconds = this.deps.audio.positionSeconds();
     this.haltPlayback();
-    this.patch({ state: PlaybackState.Paused, positionSeconds, documentProgress: this.progressAt(positionSeconds) });
+    this.showPaused();
   }
 
   stop(): void {
     this.haltPlayback();
+    this.clipStartCharacter = 0;
+    this.deps.mediaControls.handle(this, null);
     this.patch({ state: PlaybackState.Idle, positionSeconds: 0, documentProgress: this.progressAt(0) });
   }
 
@@ -242,6 +300,8 @@ export class NarrationPlayer {
       return;
     }
 
+    // The phone would resume an interrupted clip from where it was, not from here.
+    if (this.snapshot.state === PlaybackState.Paused) this.haltPlayback();
     this.patch({ positionSeconds, documentProgress: this.progressAt(positionSeconds) });
   }
 
@@ -268,6 +328,7 @@ export class NarrationPlayer {
   /** Changing voice invalidates every cached clip, so it re-reads from here. */
   async setVoice(voice: string): Promise<void> {
     if (voice === this.snapshot.voice) return;
+    if (this.snapshot.state === PlaybackState.Buffering) this.abandonWait({ state: PlaybackState.Paused });
 
     const wasActive = this.snapshot.state === PlaybackState.Playing || this.snapshot.state === PlaybackState.Paused;
     const resumeFrom: PlayTarget = {
@@ -296,6 +357,49 @@ export class NarrationPlayer {
   }
 
   // --- internals ---------------------------------------------------------
+
+  /**
+   * Stops waiting for a clip, leaving the transport where that clip would have
+   * started: the position still shown belongs to the part before it.
+   */
+  private abandonWait(changes: Partial<NarrationSnapshot>): void {
+    const { startCharacter, offsetSeconds } = this.awaited;
+    this.playToken++;
+    this.currentClip = null;
+    this.clipStartCharacter = startCharacter;
+    this.patch({ positionSeconds: offsetSeconds, durationSeconds: 0, ...changes });
+    this.patch({ documentProgress: this.progressAt(offsetSeconds) });
+    this.deps.status.publish('');
+  }
+
+  private takeMediaButtons(): void {
+    this.deps.mediaControls.handle(this, {
+      play: () => (this.snapshot.isLoaded ? void this.resume() : this.expect()),
+      pause: () => this.pause(),
+    });
+  }
+
+  private showPaused(): void {
+    const positionSeconds = this.deps.audio.positionSeconds();
+    this.patch({ state: PlaybackState.Paused, positionSeconds, documentProgress: this.progressAt(positionSeconds) });
+  }
+
+  /** The phone paused the speaker, or resumed it, without being asked to. */
+  private readonly onInterruption = (playing: boolean): void => {
+    // Paused, the speaker is left as it is, so that the phone can resume it.
+    if (!playing && this.snapshot.state === PlaybackState.Buffering) {
+      this.abandonWait({ state: PlaybackState.Paused });
+    } else if (!playing) {
+      this.deps.ticker.stop();
+      this.showPaused();
+    } else if (this.currentClip) {
+      this.deps.ticker.start(this.onTick);
+      this.patch({ state: PlaybackState.Playing });
+    } else {
+      // It was waiting for a part when it was interrupted.
+      void this.resume();
+    }
+  };
 
   private readonly onTick = (): void => {
     if (this.snapshot.state !== PlaybackState.Playing || !this.currentClip) return;
@@ -331,26 +435,24 @@ export class NarrationPlayer {
   /**
    * Audio for a chunk, optionally starting partway through it.
    *
-   * Only whole chunks are cached and shared. A partial clip belongs to one
-   * seek — caching every tapped position would grow without bound and would
-   * never be reused, since the next tap lands somewhere else.
+   * Requests in flight are shared wherever they start. Of the finished clips,
+   * every whole chunk is kept but only the latest partial one: caching every
+   * tapped position would grow without bound and would never be reused, since
+   * the next tap lands somewhere else.
    */
   private clipFor(index: number, fromCharacter = 0): Promise<AudioClip> {
     const chunk = this.narration.chunkAt(index);
     if (!chunk) return Promise.reject(new Error(`No chunk at index ${index}`));
 
+    const ready = this.readyClip(index, fromCharacter);
+    if (ready) return Promise.resolve(ready);
+
     const start = Math.min(Math.max(fromCharacter, 0), chunk.text.length);
     const isWholeChunk = start === 0;
 
-    if (isWholeChunk) {
-      const cached = this.clips.get(index);
-      if (cached) return Promise.resolve(cached);
-
-      const pending = this.inFlight.get(index);
-      if (pending) return pending;
-    } else if (this.partialClip?.chunkIndex === index && this.partialClip.start === start) {
-      return Promise.resolve(this.partialClip.clip);
-    }
+    const key = `${index}:${start}`;
+    const pending = this.inFlight.get(key);
+    if (pending) return pending;
 
     const generation = this.contentGeneration;
     const voice = this.snapshot.voice;
@@ -365,20 +467,35 @@ export class NarrationPlayer {
         return clip;
       })
       .finally(() => {
-        if (isWholeChunk) this.inFlight.delete(index);
+        // A new voice may have asked for the same part again since.
+        if (this.inFlight.get(key) === request) this.inFlight.delete(key);
       });
 
-    if (isWholeChunk) this.inFlight.set(index, request);
+    this.inFlight.set(key, request);
     return request;
   }
 
-  /** Warms the next chunk so playback does not stall at the seam. */
-  private async prefetch(index: number): Promise<void> {
-    if (!this.narration.hasChunk(index) || this.clips.has(index)) return;
-    try {
-      await this.clipFor(index);
-    } catch {
-      // A failed prefetch is retried (and reported) when playback reaches it.
+  /** The audio for a chunk from a character on, if it has already been made. */
+  private readyClip(index: number, fromCharacter: number): AudioClip | undefined {
+    if (fromCharacter <= 0) return this.clips.get(index);
+    const { partialClip } = this;
+    return partialClip?.chunkIndex === index && partialClip.start === fromCharacter ? partialClip.clip : undefined;
+  }
+
+  /**
+   * Warms the chunks from `index` on, so playback does not stall at the seams.
+   * Gives up once the listener has moved on: the next `playFrom` reads ahead
+   * from where they went.
+   */
+  private async readAhead(index: number, token: number): Promise<void> {
+    for (let next = index; next < index + PARTS_AHEAD && this.narration.hasChunk(next); next++) {
+      if (token !== this.playToken) return;
+      try {
+        await this.clipFor(next);
+      } catch {
+        // A failed prefetch is retried (and reported) when playback reaches it.
+        return;
+      }
     }
   }
 
@@ -394,7 +511,7 @@ export class NarrationPlayer {
 
   private fail(message: string): void {
     this.haltPlayback();
-    this.patch({ state: PlaybackState.Error, error: message });
+    this.abandonWait({ state: PlaybackState.Error, error: message });
   }
 
   private progressAt(positionSeconds: number): number {

@@ -2,15 +2,15 @@ import type { PaperBrief } from '../../../../shared/domain/paperBrief';
 import type { PaperDeck } from '../../../../shared/domain/paperSlides';
 import { VIDEO_FPS, VIDEO_HEIGHT, VIDEO_WIDTH, videoTimeline, type VideoTimeline } from '../../../../shared/domain/paperVideo';
 import type { SpeechGateway } from '../../../application/ports/speechGateway';
-import { NARRATION_SAMPLE_RATE } from '../audio/webAudioOutput';
+import { BYTES_PER_SAMPLE, NARRATION_SAMPLE_RATE, pcm16ToFloat } from '../audio/pcm';
 import { VideoScene, type VideoAssets, type VideoPicture } from './videoScene';
 
 /** A deck ready to watch or export: the scene, its clock, and its whole soundtrack. */
 export interface PreparedVideo {
   scene: VideoScene;
   timeline: VideoTimeline;
-  /** Mono samples at the narration rate, silence where nothing is said. */
-  soundtrack: Float32Array;
+  /** Mono 16-bit samples at the narration rate, silence where nothing is said. */
+  soundtrack: Int16Array;
 }
 
 /** Slides voiced at once; the speech service is happier with a few at a time. */
@@ -30,21 +30,18 @@ async function mapLimited<T, R>(items: readonly T[], limit: number, work: (item:
   return results;
 }
 
-function pcm16ToFloat(bytes: Uint8Array): Float32Array {
-  const pcm = new Int16Array(bytes.buffer, bytes.byteOffset, Math.floor(bytes.byteLength / 2));
-  const samples = new Float32Array(pcm.length);
-  for (let i = 0; i < pcm.length; i++) samples[i] = pcm[i] / 32768;
-  return samples;
-}
-
 async function pictureOf(blob: Blob): Promise<VideoPicture> {
   if (blob.type === 'image/svg+xml') {
     // An SVG through an <img> is a picture only: nothing in it runs.
     const url = URL.createObjectURL(blob);
     const image = new Image();
-    image.src = url;
     try {
-      await image.decode();
+      // Not `decode()`, which a page out of sight may be kept waiting for.
+      await new Promise((resolve, reject) => {
+        image.onload = resolve;
+        image.onerror = () => reject(new Error('Could not load the picture.'));
+        image.src = url;
+      });
     } finally {
       URL.revokeObjectURL(url);
     }
@@ -100,7 +97,8 @@ export async function prepareVideo(
   let voiced = 0;
   const [clips, assets] = await Promise.all([
     mapLimited(deck.slides, SPEECH_CONCURRENCY, async (slide) => {
-      const samples = pcm16ToFloat(await speech.synthesize(slide.narration, voice));
+      const bytes = await speech.synthesize(slide.narration, voice);
+      const samples = new Int16Array(bytes.buffer, bytes.byteOffset, Math.floor(bytes.byteLength / BYTES_PER_SAMPLE));
       onProgress?.(++voiced, deck.slides.length);
       return samples;
     }),
@@ -110,99 +108,11 @@ export async function prepareVideo(
     deck,
     clips.map((clip) => clip.length / NARRATION_SAMPLE_RATE),
   );
-  const soundtrack = new Float32Array(Math.ceil(timeline.duration * NARRATION_SAMPLE_RATE));
+  const soundtrack = new Int16Array(Math.ceil(timeline.duration * NARRATION_SAMPLE_RATE));
   for (const segment of timeline.segments) {
     if (segment.kind === 'slide') soundtrack.set(clips[segment.deckIndex], Math.floor(segment.speechStart * NARRATION_SAMPLE_RATE));
   }
   return { scene: new VideoScene(brief, deck, timeline, assets, { captions, fontFamily }), timeline, soundtrack };
-}
-
-/** Plays a prepared video's soundtrack and reports the time, which the frames follow. */
-export class VideoPlayback {
-  private context: AudioContext | null = null;
-  private source: AudioBufferSourceNode | null = null;
-  private buffer: AudioBuffer | null = null;
-  private gain: GainNode | null = null;
-  private volume = 1;
-  /** Context time at which the soundtrack's zero would have played. */
-  private origin = 0;
-  private pausedAt = 0;
-  onEnded: (() => void) | null = null;
-
-  constructor(private readonly soundtrack: Float32Array, private readonly duration: number) {}
-
-  get playing(): boolean {
-    return this.source !== null;
-  }
-
-  get time(): number {
-    if (!this.source || !this.context) return this.pausedAt;
-    return Math.min(this.duration, this.context.currentTime - this.origin);
-  }
-
-  async play(from = this.pausedAt): Promise<void> {
-    this.stopSource();
-    if (!this.context) {
-      this.context = new AudioContext({ sampleRate: NARRATION_SAMPLE_RATE });
-      this.gain = this.context.createGain();
-      this.gain.gain.value = this.volume;
-      this.gain.connect(this.context.destination);
-    }
-    if (this.context.state === 'suspended') await this.context.resume();
-    if (!this.buffer) {
-      this.buffer = this.context.createBuffer(1, this.soundtrack.length, NARRATION_SAMPLE_RATE);
-      this.buffer.copyToChannel(this.soundtrack as Float32Array<ArrayBuffer>, 0);
-    }
-    const start = Math.max(0, Math.min(from, this.duration - 0.05));
-    const source = this.context.createBufferSource();
-    source.buffer = this.buffer;
-    source.connect(this.gain!);
-    source.onended = () => {
-      if (this.source !== source) return;
-      this.source = null;
-      this.pausedAt = this.duration;
-      this.onEnded?.();
-    };
-    this.origin = this.context.currentTime - start;
-    source.start(0, start);
-    this.source = source;
-  }
-
-  pause(): void {
-    this.pausedAt = this.time;
-    this.stopSource();
-  }
-
-  seek(to: number): void {
-    const wasPlaying = this.playing;
-    this.pausedAt = Math.max(0, Math.min(to, this.duration));
-    if (wasPlaying) void this.play(this.pausedAt);
-  }
-
-  /** Gain, 0–1, for the soundtrack now and after. The exported file is unaffected. */
-  setVolume(volume: number): void {
-    this.volume = volume;
-    if (this.gain) this.gain.gain.value = volume;
-  }
-
-  close(): void {
-    this.stopSource();
-    void this.context?.close().catch(() => undefined);
-    this.context = null;
-    this.gain = null;
-  }
-
-  private stopSource(): void {
-    const source = this.source;
-    this.source = null;
-    if (!source) return;
-    try {
-      source.stop();
-    } catch {
-      // Already stopped.
-    }
-    source.disconnect();
-  }
 }
 
 /** True when this browser can encode a video file at all. */
@@ -246,7 +156,7 @@ export async function exportVideo(
     // The soundtrack, resampled to 48 kHz, which every audio encoder takes.
     const offline = new OfflineAudioContext(1, Math.ceil(prepared.timeline.duration * 48_000), 48_000);
     const buffer = offline.createBuffer(1, prepared.soundtrack.length, NARRATION_SAMPLE_RATE);
-    buffer.copyToChannel(prepared.soundtrack as Float32Array<ArrayBuffer>, 0);
+    buffer.copyToChannel(pcm16ToFloat(prepared.soundtrack), 0);
     const source = offline.createBufferSource();
     source.buffer = buffer;
     source.connect(offline.destination);

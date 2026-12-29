@@ -2,6 +2,7 @@
  * The app-wide volume: one setting, remembered between visits, pushed to every
  * speaker — and muting must come back to the chosen level, not to full blast.
  */
+import { canSetVolume } from '../src/client/adapters/outbound/browser/browserApis';
 import {
   LocalStorageVolumeRepository,
   VOLUME_STORAGE_KEY,
@@ -43,6 +44,20 @@ check(parseVolumeSetting({ level: -3 }).level === 0, 'a level below 0 is clamped
 check(parseVolumeSetting({ level: 0.4, muted: 'yes' }).muted === false, 'a malformed mute flag falls back to unmuted');
 check(effectiveVolume({ level: 0.5, muted: false }) === 0.25, 'gain follows the level squared, for an even-sounding slider');
 check(effectiveVolume({ level: 0.8, muted: true }) === 0, 'muted is silent whatever the level');
+
+// --- phones that keep the volume to themselves --------------------------------
+check(await canSetVolume({ volume: 1 } as HTMLMediaElement), 'an element that takes a volume can be turned down');
+const iphone = {
+  level: 1,
+  get volume() {
+    return this.level;
+  },
+  set volume(level: number) {
+    this.level = level;
+    queueMicrotask(() => (this.level = 1));
+  },
+};
+check(!(await canSetVolume(iphone as unknown as HTMLMediaElement)), 'one that takes it back a moment later, as on an iPhone, cannot');
 
 // --- control ----------------------------------------------------------------
 {

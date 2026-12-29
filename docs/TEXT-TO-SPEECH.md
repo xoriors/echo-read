@@ -40,10 +40,10 @@ NarrationPlayer
    ◄────────────────────────
         │
         ▼
-  decodeBase64  →  pcm16ToAudioBuffer(24 kHz, mono)
+  decodeBase64  →  wavHeader(24 kHz, mono) + the same bytes
         │
         ▼
-  WebAudioOutput → AudioBufferSourceNode → speakers
+  MediaElementAudioOutput → <audio> → speakers
 ```
 
 ## Stage by stage
@@ -145,26 +145,30 @@ voice changes, since consistency is welcome everywhere.
 
 ### 4. Playback (browser)
 
-`src/client/adapters/outbound/audio/pcm.ts`, `webAudioOutput.ts`
+`src/client/adapters/outbound/audio/pcm.ts`, `mediaElementAudioOutput.ts`
 
 The response is **raw 16-bit signed PCM, 24 kHz, mono**, base64 in JSON.
 
 > **The gotcha worth copying:** it is *headerless*. `decodeAudioData()` cannot
-> read it — there is no WAV/MP3 container to parse. The conversion to float is
-> done by hand, in `pcm16ToAudioBuffer`: read `Int16Array`, divide by 32768,
-> write into an `AudioBuffer` created at the right sample rate.
+> read it, and neither can an `<audio>` element — there is no WAV/MP3 container
+> to parse. `wavHeader` writes the 44 bytes that make it a WAV file; the samples
+> themselves are passed on untouched.
 
 Get the sample rate wrong and the audio plays at the wrong pitch and speed
 rather than failing — a silent bug.
+
+It plays through an `<audio>` element rather than Web Audio so that it goes on
+in the background on a phone. Android gives a page media treatment (audio focus,
+the lock screen player, being left running) for media elements only.
 
 ### 5. Prefetch
 
 `src/client/application/narrationPlayer.ts`
 
 When chunk *N* is requested, chunk *N+1* is requested right behind it
-(`prefetch`) — not once *N* starts playing. The head start is the synthesis
+(`readAhead`) — not once *N* starts playing. The head start is the synthesis
 time of *N*, which is what keeps the seam after a short first part from being
-a stall. Completed clips are cached in a `Map`; in-flight requests are
+a stall. Chunk *N+2* follows once *N+1* has arrived. Completed clips are cached in a `Map`; in-flight requests are
 deduplicated so a seek does not fire the same call twice. A failed prefetch is
 not reported — it is simply retried when playback reaches it.
 
@@ -180,7 +184,7 @@ server because the browser offers the names and the server has to accept them:
 `src/client/application/cardSpeaker.ts`
 
 Flashcards and quiz questions use the same `SpeechGateway` but their **own**
-`WebAudioOutput`. Using `NarrationPlayer.load()` to read a card aloud would
+`MediaElementAudioOutput`. Using `NarrationPlayer.load()` to read a card aloud would
 *replace* the document being listened to. A card is an interruption, not a new
 document.
 
@@ -240,5 +244,5 @@ an on-device model, is a swap in `src/client/config/container.ts`. Nothing else
 needs to know.
 
 The one constraint a replacement must honour is the **sample rate**:
-`WebAudioOutput` is constructed with `NARRATION_SAMPLE_RATE` and interprets the
-bytes accordingly.
+`NARRATION_SAMPLE_RATE` in `pcm.ts` goes into the WAV header the bytes are played
+with.

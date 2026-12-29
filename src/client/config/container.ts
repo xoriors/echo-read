@@ -1,5 +1,6 @@
 import { AnimationFrameTicker } from '../adapters/outbound/audio/animationFrameTicker';
-import { NARRATION_SAMPLE_RATE, WebAudioOutput } from '../adapters/outbound/audio/webAudioOutput';
+import { MediaElementAudioOutput } from '../adapters/outbound/audio/mediaElementAudioOutput';
+import { MediaSessionControls } from '../adapters/outbound/browser/mediaSessionControls';
 import { ApiClient } from '../adapters/outbound/http/apiClient';
 import { HttpContentGateway } from '../adapters/outbound/http/httpContentGateway';
 import { HttpPaperGateway } from '../adapters/outbound/http/httpPaperGateway';
@@ -19,6 +20,7 @@ import type { VideoPlayerFactory } from '../application/ports/videoPlayer';
 import type { VideoQaRepository } from '../application/ports/videoQaRepository';
 import { CardSpeaker } from '../application/cardSpeaker';
 import { NarrationPlayer } from '../application/narrationPlayer';
+import { VideoPlayback } from '../application/videoPlayback';
 import { VolumeControl } from '../application/volumeControl';
 import type { PaperChatRepository } from '../application/ports/paperChatRepository';
 import type { PaperDeckRepository } from '../application/ports/paperDeckRepository';
@@ -47,6 +49,8 @@ export interface AppContainer {
   voices: readonly string[];
   /** Speech on its own, for voicing a paper's explainer video. */
   speech: SpeechGateway;
+  /** The sound of a paper's explainer video. */
+  videoPlayback: VideoPlayback;
   /** Questions about an analysed video. */
   videoQuestions: VideoQuestionGateway;
   /** Questions asked about videos, kept between visits. */
@@ -68,12 +72,15 @@ export function createAppContainer(): AppContainer {
   const speech = new HttpSpeechGateway(api);
   // Cards get their own output so stopping one cannot interrupt the other's
   // clock, and so a card never becomes the narrated document.
-  const cardAudio = new WebAudioOutput(NARRATION_SAMPLE_RATE);
+  const cardAudio = new MediaElementAudioOutput();
 
-  const narrationAudio = new WebAudioOutput(NARRATION_SAMPLE_RATE);
+  const narrationAudio = new MediaElementAudioOutput();
+  const videoAudio = new MediaElementAudioOutput();
+  const mediaControls = new MediaSessionControls();
   const volume = new VolumeControl(new LocalStorageVolumeRepository());
   volume.attach(narrationAudio);
   volume.attach(cardAudio);
+  volume.attach(videoAudio);
 
   const player = new NarrationPlayer({
     speech,
@@ -81,6 +88,7 @@ export function createAppContainer(): AppContainer {
     ticker: new AnimationFrameTicker(),
     status,
     defaultVoice: DEFAULT_VOICE,
+    mediaControls,
   });
 
   const contentGateway = new HttpContentGateway(api);
@@ -91,7 +99,7 @@ export function createAppContainer(): AppContainer {
     videoQa: new LocalStorageVideoQaRepository(),
     createVideoPlayer: createYoutubePlayer,
     study: new ManageStudyUseCase(new HttpStudyGateway(api), status),
-    cardSpeaker: new CardSpeaker(speech, cardAudio, status, DEFAULT_VOICE),
+    cardSpeaker: new CardSpeaker(speech, cardAudio, status, DEFAULT_VOICE, mediaControls),
     player,
     volume,
     library: new LibraryService(new LocalStorageLibraryRepository()),
@@ -101,5 +109,6 @@ export function createAppContainer(): AppContainer {
     status,
     voices: NARRATION_VOICES,
     speech,
+    videoPlayback: new VideoPlayback(videoAudio, mediaControls),
   };
 }

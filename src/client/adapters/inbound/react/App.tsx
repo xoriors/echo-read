@@ -170,7 +170,7 @@ export default function App(): React.JSX.Element {
   });
 
   const togglePlay = useCallback(() => {
-    if (narration.state === PlaybackState.Playing) player.pause();
+    if (narration.state === PlaybackState.Playing || narration.state === PlaybackState.Buffering) player.pause();
     else {
       setReadingAlong(true);
       void player.resume();
@@ -223,15 +223,23 @@ export default function App(): React.JSX.Element {
     setError(null);
     setOpenDocument(null);
     holdPaper(null, false);
-    documentGeneration.current += 1;
+    const generation = ++documentGeneration.current;
     player.reset();
-    fetchOwner.current += 1;
+    // Fetching can take minutes. What will be read aloud must still start for
+    // someone who has put the phone away by then.
+    if (form.kind !== 'paper' && !isLearnMode(form.readMode)) player.expect();
+    const owner = ++fetchOwner.current;
+    // Something else may be opened, and listened to, before this one arrives.
+    const isCurrent = () => generation === documentGeneration.current;
+    const done = () => {
+      if (owner === fetchOwner.current) setIsFetching(false);
+    };
     setIsFetching(true);
     setVideoProgress(null);
 
     try {
-      const loaded = await loadContent.execute(commandFor(form, pdfFile, setVideoProgress));
-      setVideoProgress(null);
+      const loaded = await loadContent.execute(commandFor(form, pdfFile, { onVideoProgress: setVideoProgress, isCurrent }));
+      done();
       const paper = loaded.paper;
       const entry = libraryService.remember({
         kind: form.kind,
@@ -244,7 +252,13 @@ export default function App(): React.JSX.Element {
         ...(paper ? { paper } : {}),
         ...(loaded.video ? { video: loaded.video } : {}),
       });
+      if (!isCurrent()) {
+        // It waits in the library instead, and takes what it last said with it.
+        setStatus('');
+        return;
+      }
 
+      setVideoProgress(null);
       setStudyPack(null);
       setOpenDocument({
         kind: entry.kind,
@@ -263,7 +277,6 @@ export default function App(): React.JSX.Element {
         paper,
       });
 
-      setIsFetching(false);
       // The paper's own abstract page is a steadier link than whatever was pasted.
       if (paper) showInAddressBar({ kind: 'paper', src: paper.paper.absUrl });
 
@@ -294,7 +307,10 @@ export default function App(): React.JSX.Element {
         await player.load(narratedText(loaded.text, loaded.video));
       }
     } catch (caught) {
+      done();
+      if (!isCurrent()) return;
       setVideoProgress(null);
+      player.reset();
       fail(messageOf(caught));
     }
   }, [fail, holdPaper, libraryService, loadContent, player, setStatus]);
@@ -401,6 +417,8 @@ export default function App(): React.JSX.Element {
   const handleOpenPaper = useCallback(
     async (brief: PaperBrief) => {
       documentGeneration.current += 1;
+      fetchOwner.current += 1;
+      setIsFetching(false);
       setError(null);
       setStudyPack(null);
       player.reset();
@@ -460,6 +478,10 @@ export default function App(): React.JSX.Element {
   const handleOpenEntry = useCallback(
     async (entry: LibraryEntry) => {
       documentGeneration.current += 1;
+      // What is still being fetched no longer keeps the app busy.
+      fetchOwner.current += 1;
+      setIsFetching(false);
+      player.reset();
       setLibraryOpen(false);
       setError(null);
       setStudyPack(null);
@@ -845,7 +867,7 @@ function markdownFileName(video: OpenVideo): string {
 function commandFor(
   form: ContentForm,
   pdfFile: File | null,
-  onVideoProgress?: (progress: VideoProgress) => void,
+  { onVideoProgress, isCurrent }: { onVideoProgress: (progress: VideoProgress) => void; isCurrent: () => boolean },
 ): LoadContentCommand {
   switch (form.kind) {
     case 'url':
@@ -857,6 +879,7 @@ function commandFor(
         goal: form.videoGoal.trim() || undefined,
         detail: form.videoDetail,
         onProgress: onVideoProgress,
+        isCurrent,
       };
     case 'paper':
       return { kind: 'paper', input: form.url };
