@@ -281,13 +281,14 @@ check(player.getSnapshot().state === PlaybackState.Idle, 'the end of the last pa
 // --- Before there is a document ---------------------------------------------------
 {
   const speaker = new FakeAudio();
+  let buttons: MediaActions | null = null;
   const early = new NarrationPlayer({
     speech: new FakeSpeech(),
     audio: speaker,
     ticker: new HandTicker(),
     status: new SilentStatus(),
     defaultVoice: 'Kore',
-    mediaControls: { handle: () => {} },
+    mediaControls: { handle: (_owner, actions) => void (buttons = actions) },
   });
   early.expect();
   check(speaker.holding && early.getSnapshot().state === PlaybackState.Idle, 'the page keeps playing while the document itself is fetched');
@@ -296,6 +297,49 @@ check(player.getSnapshot().state === PlaybackState.Idle, 'the end of the last pa
   early.expect();
   early.reset();
   check(!speaker.holding, 'or is not coming');
+
+  early.expect();
+  await early.load(ARTICLE.slice(0, 200), { autoplay: false });
+  early.reset();
+  early.expect();
+  speaker.interrupt(false);
+  void early.load(ARTICLE);
+  await settle();
+  check(early.getSnapshot().state === PlaybackState.Idle && early.getSnapshot().isLoaded, 'a document arriving during a phone call is ready, and silent');
+  void early.resume();
+  check(early.getSnapshot().state === PlaybackState.Buffering, 'until it is played');
+
+  early.reset();
+  early.expect();
+  buttons!.pause();
+  check(!speaker.holding, 'pause on the lock screen ends that wait too');
+  buttons!.play!();
+  check(speaker.holding, 'and play takes it up again');
+  void early.load(ARTICLE);
+  check(early.getSnapshot().state === PlaybackState.Buffering, 'so that the document is read when it comes');
+  early.stop();
+  check(buttons === null, 'a narration that was stopped gives the buttons back');
+}
+
+// --- A tapped word, paused before it was made ---------------------------------------
+{
+  const slow = new FakeSpeech();
+  const tapped = new NarrationPlayer({
+    speech: slow,
+    audio: new FakeAudio(),
+    ticker: new HandTicker(),
+    status: new SilentStatus(),
+    defaultVoice: 'Kore',
+    mediaControls: { handle: () => {} },
+  });
+  void tapped.load(ARTICLE, { autoplay: false });
+  tapped.playFromCharacter(100);
+  await settle();
+  tapped.pause();
+  void tapped.resume();
+  await settle();
+  const fromWord = tapped.document.chunkAt(0)!.text.slice(100);
+  check(slow.requests.filter(({ text }) => text === fromWord).length === 1, 'pausing and playing while a tapped word is being made does not ask for it twice');
 }
 
 // --- Interrupted by the phone ----------------------------------------------------

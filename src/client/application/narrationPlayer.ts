@@ -96,7 +96,10 @@ export class NarrationPlayer {
    * same synthesis again.
    */
   private partialClip: { chunkIndex: number; start: number; clip: AudioClip } | null = null;
-  private readonly inFlight = new Map<number, Promise<AudioClip>>();
+  /** Clips being made, by the chunk and the character they start at. */
+  private readonly inFlight = new Map<string, Promise<AudioClip>>();
+  /** Cleared when the wait for a document is paused, so it is not read out on arrival. */
+  private readOnArrival = true;
   private currentClip: AudioClip | null = null;
   /** Where in its chunk the clip being waited for is to start. */
   private awaited = { startCharacter: 0, offsetSeconds: 0 };
@@ -148,7 +151,10 @@ export class NarrationPlayer {
       error: null,
     });
 
-    if (autoplay && !this.narration.isEmpty) await this.playFrom({ chunkIndex: 0 });
+    const read = autoplay && this.readOnArrival;
+    this.readOnArrival = true;
+    if (read && !this.narration.isEmpty) await this.playFrom({ chunkIndex: 0 });
+    else this.deps.status.publish('');
   }
 
   /**
@@ -156,7 +162,11 @@ export class NarrationPlayer {
    * the background, until `load` brings it or `reset` gives it up.
    */
   expect(): void {
-    this.deps.audio.hold();
+    this.readOnArrival = true;
+    this.takeMediaButtons();
+    this.deps.audio.hold((playing) => {
+      this.readOnArrival = playing;
+    });
   }
 
   /** Discards the document entirely, returning to the empty state. */
@@ -169,6 +179,7 @@ export class NarrationPlayer {
     this.partialClip = null;
     this.clipStartCharacter = 0;
     this.narration = Narration.empty();
+    this.readOnArrival = true;
     this.deps.mediaControls.handle(this, null);
     this.patch({ ...IDLE_SNAPSHOT, voice: this.snapshot.voice, speed: this.snapshot.speed });
   }
@@ -188,7 +199,7 @@ export class NarrationPlayer {
     this.deps.audio.stop();
     this.deps.ticker.stop();
     this.awaited = { startCharacter, offsetSeconds: offsetSeconds ?? 0 };
-    this.deps.mediaControls.handle(this, { play: () => void this.resume(), pause: () => this.pause() });
+    this.takeMediaButtons();
     // Before anything is awaited: this may be the tap that lets the page play,
     // and in the background it is what keeps the page awake for the answer.
     if (!this.readyClip(chunkIndex, startCharacter)) this.deps.audio.hold(this.onInterruption);
@@ -246,6 +257,11 @@ export class NarrationPlayer {
   }
 
   pause(): void {
+    if (!this.snapshot.isLoaded) {
+      this.readOnArrival = false;
+      this.haltPlayback();
+      return;
+    }
     if (this.snapshot.state === PlaybackState.Buffering) {
       this.haltPlayback();
       this.abandonWait({ state: PlaybackState.Paused });
@@ -264,6 +280,7 @@ export class NarrationPlayer {
 
   stop(): void {
     this.haltPlayback();
+    this.deps.mediaControls.handle(this, null);
     this.patch({ state: PlaybackState.Idle, positionSeconds: 0, documentProgress: this.progressAt(0) });
   }
 
@@ -352,6 +369,13 @@ export class NarrationPlayer {
     this.deps.status.publish('');
   }
 
+  private takeMediaButtons(): void {
+    this.deps.mediaControls.handle(this, {
+      play: () => (this.snapshot.isLoaded ? void this.resume() : this.expect()),
+      pause: () => this.pause(),
+    });
+  }
+
   private showPaused(): void {
     const positionSeconds = this.deps.audio.positionSeconds();
     this.patch({ state: PlaybackState.Paused, positionSeconds, documentProgress: this.progressAt(positionSeconds) });
@@ -422,10 +446,9 @@ export class NarrationPlayer {
     const start = Math.min(Math.max(fromCharacter, 0), chunk.text.length);
     const isWholeChunk = start === 0;
 
-    if (isWholeChunk) {
-      const pending = this.inFlight.get(index);
-      if (pending) return pending;
-    }
+    const key = `${index}:${start}`;
+    const pending = this.inFlight.get(key);
+    if (pending) return pending;
 
     const generation = this.contentGeneration;
     const voice = this.snapshot.voice;
@@ -441,10 +464,10 @@ export class NarrationPlayer {
       })
       .finally(() => {
         // A new voice may have asked for the same part again since.
-        if (this.inFlight.get(index) === request) this.inFlight.delete(index);
+        if (this.inFlight.get(key) === request) this.inFlight.delete(key);
       });
 
-    if (isWholeChunk) this.inFlight.set(index, request);
+    this.inFlight.set(key, request);
     return request;
   }
 
