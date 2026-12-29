@@ -1,4 +1,4 @@
-import type { AudioClip, AudioOutput } from '../../../application/ports/audioOutput';
+import type { AudioClip, AudioOutput, PlayingChange } from '../../../application/ports/audioOutput';
 import { BYTES_PER_SAMPLE, NARRATION_SAMPLE_RATE, wavHeader } from './pcm';
 
 interface WavClip extends AudioClip {
@@ -65,7 +65,7 @@ export class MediaElementAudioOutput implements AudioOutput {
   /** Bumped by every play, hold and stop, to tell late news about an old one. */
   private turn = 0;
   private onEnded: (() => void) | undefined;
-  private onPlayingChange: ((playing: boolean) => void) | undefined;
+  private onPlayingChange: PlayingChange | undefined;
 
   constructor(private readonly element: HTMLAudioElement = new Audio()) {
     element.addEventListener('ended', () => {
@@ -97,12 +97,7 @@ export class MediaElementAudioOutput implements AudioOutput {
     return silentClip(seconds);
   }
 
-  play(
-    clip: AudioClip,
-    offsetSeconds: number,
-    onEnded?: () => void,
-    onPlayingChange?: (playing: boolean) => void,
-  ): void {
+  play(clip: AudioClip, offsetSeconds: number, onEnded?: () => void, onPlayingChange?: PlayingChange): void {
     // Nothing left to play. An element would play a clip from its end over
     // again from the start, and calls one with no samples an error.
     const over = offsetSeconds >= clip.durationSeconds;
@@ -123,7 +118,7 @@ export class MediaElementAudioOutput implements AudioOutput {
     this.start(clip as WavClip, offsetSeconds, false);
   }
 
-  hold(onPlayingChange?: (playing: boolean) => void): void {
+  hold(onPlayingChange?: PlayingChange): void {
     this.begin(undefined, onPlayingChange);
     this.start((holdClip ??= silentClip(10)), 0, true);
   }
@@ -153,7 +148,7 @@ export class MediaElementAudioOutput implements AudioOutput {
 
   // --- internals -----------------------------------------------------------
 
-  private begin(onEnded?: () => void, onPlayingChange?: (playing: boolean) => void): void {
+  private begin(onEnded?: () => void, onPlayingChange?: PlayingChange): void {
     this.settlePosition();
     this.turn++;
     this.active = true;
@@ -185,7 +180,7 @@ export class MediaElementAudioOutput implements AudioOutput {
     this.element.play().catch((error: unknown) => {
       // Being replaced by the next clip is not a failure, only a refusal is.
       if (turn !== this.turn || (error as Error)?.name === 'AbortError') return;
-      this.reportPlaying(false);
+      this.reportPlaying(false, 'refused');
     });
   }
 
@@ -208,9 +203,9 @@ export class MediaElementAudioOutput implements AudioOutput {
     this.onEnded?.();
   }
 
-  private reportPlaying(playing: boolean): void {
+  private reportPlaying(playing: boolean, why?: 'refused'): void {
     if (this.interrupted === !playing) return;
     this.interrupted = !playing;
-    this.onPlayingChange?.(playing);
+    this.onPlayingChange?.(playing, why);
   }
 }

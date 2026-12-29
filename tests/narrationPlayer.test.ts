@@ -45,13 +45,13 @@ class FakeAudio implements AudioOutput {
   plays = 0;
   holding = false;
   private onEnded: (() => void) | null = null;
-  private onPlayingChange: ((playing: boolean) => void) | null = null;
+  private onPlayingChange: ((playing: boolean, why?: 'refused') => void) | null = null;
 
   decode(samples: Uint8Array): AudioClip {
     return { durationSeconds: samples.byteLength / 2 / 100 };
   }
 
-  play(_clip: AudioClip, offsetSeconds: number, onEnded?: () => void, onPlayingChange?: (playing: boolean) => void): void {
+  play(_clip: AudioClip, offsetSeconds: number, onEnded?: () => void, onPlayingChange?: (playing: boolean, why?: 'refused') => void): void {
     this.position = offsetSeconds;
     this.plays++;
     this.holding = false;
@@ -59,7 +59,7 @@ class FakeAudio implements AudioOutput {
     this.onPlayingChange = onPlayingChange ?? null;
   }
 
-  hold(onPlayingChange?: (playing: boolean) => void): void {
+  hold(onPlayingChange?: (playing: boolean, why?: 'refused') => void): void {
     this.holding = true;
     this.onEnded = null;
     this.onPlayingChange = onPlayingChange ?? null;
@@ -76,8 +76,8 @@ class FakeAudio implements AudioOutput {
   }
 
   /** The phone pauses or resumes the speaker by itself. */
-  interrupt(playing: boolean): void {
-    this.onPlayingChange?.(playing);
+  interrupt(playing: boolean, why?: 'refused'): void {
+    this.onPlayingChange?.(playing, why);
   }
 
   /** The clip plays out, as the audio thread reports it — no frame needed. */
@@ -311,6 +311,12 @@ check(player.getSnapshot().state === PlaybackState.Idle, 'the end of the last pa
 
   early.reset();
   early.expect();
+  speaker.interrupt(false, 'refused');
+  void early.load(ARTICLE);
+  check(early.getSnapshot().state === PlaybackState.Buffering, 'a wait begun before any tap is no reason not to try again when the document comes');
+
+  early.reset();
+  early.expect();
   buttons!.pause();
   check(!speaker.holding, 'pause on the lock screen ends that wait too');
   buttons!.play!();
@@ -324,6 +330,26 @@ check(player.getSnapshot().state === PlaybackState.Idle, 'the end of the last pa
   early.expect();
   void early.load('');
   check(buttons === null && !speaker.holding, 'and so does a document with nothing in it');
+}
+
+// --- A document replaced before it was read ------------------------------------------
+{
+  const slow = new FakeSpeech();
+  let buttons: MediaActions | null = null;
+  const replaced = new NarrationPlayer({
+    speech: slow,
+    audio: new FakeAudio(),
+    ticker: new HandTicker(),
+    status: new SilentStatus(),
+    defaultVoice: 'Kore',
+    mediaControls: { handle: (_owner, actions) => void (buttons = actions) },
+  });
+  void replaced.load(ARTICLE);
+  replaced.reset();
+  replaced.expect();
+  for (const request of slow.requests) request.answer();
+  await settle();
+  check(buttons !== null, 'the last answer for an old document does not take the buttons from the next');
 }
 
 // --- A tapped word, paused before it was made ---------------------------------------

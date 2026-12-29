@@ -170,7 +170,7 @@ export default function App(): React.JSX.Element {
   });
 
   const togglePlay = useCallback(() => {
-    if (narration.state === PlaybackState.Playing) player.pause();
+    if (narration.state === PlaybackState.Playing || narration.state === PlaybackState.Buffering) player.pause();
     else {
       setReadingAlong(true);
       void player.resume();
@@ -238,11 +238,7 @@ export default function App(): React.JSX.Element {
     setVideoProgress(null);
 
     try {
-      const loaded = await loadContent.execute(
-        commandFor(form, pdfFile, (progress) => {
-          if (isCurrent()) setVideoProgress(progress);
-        }),
-      );
+      const loaded = await loadContent.execute(commandFor(form, pdfFile, { onVideoProgress: setVideoProgress, isCurrent }));
       done();
       const paper = loaded.paper;
       const entry = libraryService.remember({
@@ -256,8 +252,11 @@ export default function App(): React.JSX.Element {
         ...(paper ? { paper } : {}),
         ...(loaded.video ? { video: loaded.video } : {}),
       });
-      // It waits in the library instead.
-      if (!isCurrent()) return;
+      if (!isCurrent()) {
+        // It waits in the library instead, and takes what it last said with it.
+        setStatus('');
+        return;
+      }
 
       setVideoProgress(null);
       setStudyPack(null);
@@ -418,6 +417,8 @@ export default function App(): React.JSX.Element {
   const handleOpenPaper = useCallback(
     async (brief: PaperBrief) => {
       documentGeneration.current += 1;
+      fetchOwner.current += 1;
+      setIsFetching(false);
       setError(null);
       setStudyPack(null);
       player.reset();
@@ -477,8 +478,10 @@ export default function App(): React.JSX.Element {
   const handleOpenEntry = useCallback(
     async (entry: LibraryEntry) => {
       documentGeneration.current += 1;
+      // What is still being fetched no longer keeps the app busy.
+      fetchOwner.current += 1;
+      setIsFetching(false);
       player.reset();
-      setVideoProgress(null);
       setLibraryOpen(false);
       setError(null);
       setStudyPack(null);
@@ -864,7 +867,7 @@ function markdownFileName(video: OpenVideo): string {
 function commandFor(
   form: ContentForm,
   pdfFile: File | null,
-  onVideoProgress?: (progress: VideoProgress) => void,
+  { onVideoProgress, isCurrent }: { onVideoProgress: (progress: VideoProgress) => void; isCurrent: () => boolean },
 ): LoadContentCommand {
   switch (form.kind) {
     case 'url':
@@ -876,6 +879,7 @@ function commandFor(
         goal: form.videoGoal.trim() || undefined,
         detail: form.videoDetail,
         onProgress: onVideoProgress,
+        isCurrent,
       };
     case 'paper':
       return { kind: 'paper', input: form.url };

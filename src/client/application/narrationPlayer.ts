@@ -139,6 +139,7 @@ export class NarrationPlayer {
     this.partialClip = null;
     this.clipStartCharacter = 0;
     this.narration = Narration.of(text);
+    if (this.narration.isEmpty) this.deps.mediaControls.handle(this, null);
 
     this.patch({
       state: PlaybackState.Idle,
@@ -155,7 +156,6 @@ export class NarrationPlayer {
     this.readOnArrival = true;
     if (read && !this.narration.isEmpty) await this.playFrom({ chunkIndex: 0 });
     else this.deps.status.publish('');
-    if (this.narration.isEmpty) this.deps.mediaControls.handle(this, null);
   }
 
   /**
@@ -165,8 +165,9 @@ export class NarrationPlayer {
   expect(): void {
     this.readOnArrival = true;
     this.takeMediaButtons();
-    this.deps.audio.hold((playing) => {
-      this.readOnArrival = playing;
+    this.deps.audio.hold((playing, why) => {
+      // Refused for want of a tap, there may have been one by then.
+      if (why !== 'refused') this.readOnArrival = playing;
     });
   }
 

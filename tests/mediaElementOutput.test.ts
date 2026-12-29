@@ -138,9 +138,13 @@ const setUp = (): { element: FakeAudioElement; output: MediaElementAudioOutput }
   check(element.paused, 'something stopped by the app cannot be started again from outside');
 
   element.refusal = Object.assign(new Error('no tap yet'), { name: 'NotAllowedError' });
-  output.play(clip, 0, undefined, (playing) => changes.push(playing));
+  let refused = false;
+  output.play(clip, 0, undefined, (playing, why) => {
+    changes.push(playing);
+    refused = why === 'refused';
+  });
   await settle();
-  check(changes.join() === 'false,true,false', 'a browser refusing to start is reported as a pause');
+  check(changes.join() === 'false,true,false' && refused, 'a browser refusing to start is reported as a pause, and as a refusal');
 
   element.refusal = Object.assign(new Error('superseded'), { name: 'AbortError' });
   output.play(clip, 0, undefined, (playing) => changes.push(playing));
