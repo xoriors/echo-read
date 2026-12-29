@@ -12,14 +12,14 @@
       import { CardSpeaker } from '/src/client/application/cardSpeaker.ts';
       import { HttpSpeechGateway } from '/src/client/adapters/outbound/http/httpSpeechGateway.ts';
       import { ApiClient } from '/src/client/adapters/outbound/http/apiClient.ts';
-      import { WebAudioOutput, NARRATION_SAMPLE_RATE } from '/src/client/adapters/outbound/audio/webAudioOutput.ts';
+      import { MediaElementAudioOutput } from '/src/client/adapters/outbound/audio/mediaElementAudioOutput.ts';
 
       const out = document.getElementById('out');
       const log = (m) => { out.textContent += m + '\n'; };
 
       const status = { publish: () => {}, subscribe: () => () => {} };
       const speech = new HttpSpeechGateway(new ApiClient(status));
-      const speaker = new CardSpeaker(speech, new WebAudioOutput(NARRATION_SAMPLE_RATE), status, 'Zephyr');
+      const speaker = new CardSpeaker(speech, new MediaElementAudioOutput(), status, 'Zephyr', { handle: () => {} });
 
       const item = {
         id: 'q1',

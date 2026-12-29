@@ -1,0 +1,16 @@
+/** What the phone's own play and pause buttons should do. */
+export interface MediaActions {
+  /** Absent when what was paused cannot be picked up again. */
+  play?: () => void;
+  pause: () => void;
+}
+
+/**
+ * Driven port: the lock screen, the media notification, headset buttons.
+ *
+ * There is one set of buttons and several things in the app that speak, so
+ * whatever starts speaking takes them; `null` gives them back.
+ */
+export interface MediaControls {
+  handle(actions: MediaActions | null): void;
+}

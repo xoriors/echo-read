@@ -103,7 +103,7 @@ Gemini SDK.
 ```
 src/shared    domain vocabulary + wire contract
 src/server    domain → application (ports, use cases) → adapters (http, gemini, scrapers)
-src/client    domain → application (ports, use cases) → adapters (react, http, web audio)
+src/client    domain → application (ports, use cases) → adapters (react, http, audio)
 ```
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full layout and the

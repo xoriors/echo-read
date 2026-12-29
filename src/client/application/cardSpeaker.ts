@@ -1,4 +1,5 @@
-import type { AudioOutput } from './ports/audioOutput';
+import type { AudioClip, AudioOutput } from './ports/audioOutput';
+import type { MediaControls } from './ports/mediaControls';
 import type { SpeechGateway } from './ports/speechGateway';
 import type { StatusChannel } from './ports/statusChannel';
 
@@ -21,12 +22,15 @@ export const RECALL_PAUSE_SECONDS = 3;
 export class CardSpeaker {
   private token = 0;
   private speaking = false;
+  /** Settles the clip being waited out, when it is cut off rather than heard. */
+  private cutOff: (() => void) | null = null;
 
   constructor(
     private readonly speech: SpeechGateway,
     private readonly audio: AudioOutput,
     private readonly status: StatusChannel,
     private readonly voice: string,
+    private readonly mediaControls: MediaControls,
   ) {}
 
   get isSpeaking(): boolean {
@@ -78,17 +82,17 @@ export class CardSpeaker {
     parts: readonly string[],
     { pauseBetween = true }: { pauseBetween?: boolean } = {},
   ): Promise<void> {
-    const mine = ++this.token;
+    this.stop();
+    const mine = this.token;
     this.speaking = true;
-    this.audio.stop();
+    this.mediaControls.handle({ pause: () => this.stop() });
 
     try {
       this.status.publish(status);
 
       for (const [index, part] of parts.entries()) {
         if (index > 0 && pauseBetween) {
-          await this.wait(RECALL_PAUSE_SECONDS * 1_000);
-          if (this.token !== mine) return;
+          if (!(await this.playOut(this.audio.silence(RECALL_PAUSE_SECONDS), mine))) return;
         }
 
         if (!(await this.play(part, mine))) return;
@@ -98,6 +102,7 @@ export class CardSpeaker {
     } finally {
       if (this.token === mine) {
         this.speaking = false;
+        this.audio.stop();
         this.status.publish('');
       }
     }
@@ -107,28 +112,40 @@ export class CardSpeaker {
     this.token++;
     this.speaking = false;
     this.audio.stop();
+    this.cutOff?.();
+    this.cutOff = null;
     this.status.publish('');
   }
 
   /** Returns false when a newer request has superseded this one. */
   private async play(text: string, mine: number): Promise<boolean> {
+    // Held until the voice arrives, so a page in the background stays awake.
+    this.audio.hold((playing) => this.onInterruption(playing, mine));
     const samples = await this.speech.synthesize(text, this.voice);
     if (this.token !== mine) return false;
 
     const clip = await this.audio.decode(samples);
     if (this.token !== mine) return false;
 
-    this.audio.play(clip, 0);
-    await this.wait(clip.durationSeconds * 1_000);
-    return this.token === mine;
+    return this.playOut(clip, mine);
   }
 
   /**
-   * Resolves after the delay whether or not this request is still current;
-   * callers check `token` themselves, so cancellation is their decision rather
-   * than a promise that never settles.
+   * Plays a clip to its end. Returns false when something else took over.
+   *
+   * The speaker says when the clip is over, not a timer: timers are throttled
+   * in a page nobody is looking at, which is where a card read aloud is heard.
    */
-  private wait(milliseconds: number): Promise<void> {
-    return new Promise((resolve) => setTimeout(resolve, milliseconds));
+  private async playOut(clip: AudioClip, mine: number): Promise<boolean> {
+    await new Promise<void>((resolve) => {
+      this.cutOff = resolve;
+      this.audio.play(clip, 0, resolve, (playing) => this.onInterruption(playing, mine));
+    });
+    return this.token === mine;
+  }
+
+  /** A card is short: one the phone interrupts is over, not left half said. */
+  private onInterruption(playing: boolean, mine: number): void {
+    if (!playing && this.token === mine) this.stop();
   }
 }

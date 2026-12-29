@@ -21,8 +21,27 @@ export interface AudioOutput {
    * The speaker reports the end itself because nothing else can be relied on
    * to notice it: a background tab gets no animation frames and throttled
    * timers, but audio keeps playing and its end is still delivered.
+   *
+   * `onPlayingChange` hears only what the app did not ask for: the phone
+   * pausing the sound for a call and resuming it after, or the browser
+   * refusing to start it. `stop` and `onEnded` are not reported through it.
    */
-  play(clip: AudioClip, offsetSeconds: number, onEnded?: () => void): void;
+  play(
+    clip: AudioClip,
+    offsetSeconds: number,
+    onEnded?: () => void,
+    onPlayingChange?: (playing: boolean) => void,
+  ): void;
+  /**
+   * Keeps the speaker running, silently, until the next `play` or `stop`.
+   *
+   * For while the next thing to say is still being made. A phone lets a page
+   * run in the background only as long as it is playing, so a page that falls
+   * silent to wait may never be woken for what it was waiting for.
+   */
+  hold(onPlayingChange?: (playing: boolean) => void): void;
+  /** A clip of nothing, for a pause that is timed by the speaker itself. */
+  silence(seconds: number): AudioClip;
   stop(): void;
   positionSeconds(): number;
   setPlaybackRate(rate: number): void;

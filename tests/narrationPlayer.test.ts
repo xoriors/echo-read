@@ -10,6 +10,7 @@
  */
 import { NarrationPlayer } from '../src/client/application/narrationPlayer';
 import type { AudioClip, AudioOutput } from '../src/client/application/ports/audioOutput';
+import type { MediaActions } from '../src/client/application/ports/mediaControls';
 import type { SpeechGateway } from '../src/client/application/ports/speechGateway';
 import type { StatusChannel, Unsubscribe } from '../src/client/application/ports/statusChannel';
 import type { Ticker } from '../src/client/application/ports/ticker';
@@ -42,20 +43,41 @@ class FakeSpeech implements SpeechGateway {
 class FakeAudio implements AudioOutput {
   position = 0;
   plays = 0;
+  holding = false;
   private onEnded: (() => void) | null = null;
+  private onPlayingChange: ((playing: boolean) => void) | null = null;
 
   async decode(samples: Uint8Array): Promise<AudioClip> {
     return { durationSeconds: samples.byteLength / 2 / 100 };
   }
 
-  play(_clip: AudioClip, offsetSeconds: number, onEnded?: () => void): void {
+  play(_clip: AudioClip, offsetSeconds: number, onEnded?: () => void, onPlayingChange?: (playing: boolean) => void): void {
     this.position = offsetSeconds;
     this.plays++;
+    this.holding = false;
     this.onEnded = onEnded ?? null;
+    this.onPlayingChange = onPlayingChange ?? null;
+  }
+
+  hold(onPlayingChange?: (playing: boolean) => void): void {
+    this.holding = true;
+    this.onEnded = null;
+    this.onPlayingChange = onPlayingChange ?? null;
+  }
+
+  silence(seconds: number): AudioClip {
+    return { durationSeconds: seconds };
   }
 
   stop(): void {
+    this.holding = false;
     this.onEnded = null;
+    this.onPlayingChange = null;
+  }
+
+  /** The phone pauses or resumes the speaker by itself. */
+  interrupt(playing: boolean): void {
+    this.onPlayingChange?.(playing);
   }
 
   /** The clip plays out, as the audio thread reports it — no frame needed. */
@@ -106,12 +128,21 @@ const ARTICLE = 'Spaced practice distributes study across sessions rather than m
 const speech = new FakeSpeech();
 const audio = new FakeAudio();
 const ticker = new HandTicker();
-const player = new NarrationPlayer({ speech, audio, ticker, status: new SilentStatus(), defaultVoice: 'Kore' });
+let mediaButtons: MediaActions | null = null;
+const player = new NarrationPlayer({
+  speech,
+  audio,
+  ticker,
+  status: new SilentStatus(),
+  defaultVoice: 'Kore',
+  mediaControls: { handle: (actions) => void (mediaButtons = actions) },
+});
 
 const part = (index: number): string => player.document.chunkAt(index)?.text ?? '';
 
 // --- Starting -----------------------------------------------------------------
 void player.load(ARTICLE);
+check(audio.holding, 'the speaker is held from the very tap that starts it, while the first part is made');
 await settle();
 
 check(player.document.chunkCount === 5, `the article is five parts (got ${player.document.chunkCount})`);
@@ -127,10 +158,12 @@ await settle();
 const started = player.getSnapshot();
 check(started.state === PlaybackState.Playing && started.chunkIndex === 0, 'the first part plays as soon as it arrives');
 check(speech.requests.length === 2, 'and starting it requests nothing more');
+check(!audio.holding, 'and the hold gives way to it');
 
 // --- Crossing the first seam -------------------------------------------------
 speech.requests[1].answer();
 await settle();
+check(speech.requests.length === 3, 'once the second part is here the third is asked for: two are kept ready');
 
 audio.position = player.getSnapshot().durationSeconds;
 ticker.tick();
@@ -139,7 +172,7 @@ await settle();
 const second = player.getSnapshot();
 check(second.state === PlaybackState.Playing && second.chunkIndex === 1, 'the second part plays from the cache when the first ends');
 check(speech.requests.length === 3, `without asking for it again (${speech.requests.length} requests)`);
-check(speech.requests[2]?.text === part(2), 'and the third part is requested the moment the second is due');
+check(speech.requests[2]?.text === part(2), 'and the third part is already on its way');
 
 // --- Seeking to a word --------------------------------------------------------
 speech.requests[2].answer();
@@ -149,9 +182,9 @@ const within = 100;
 player.playFromCharacter(player.document.chunks[2].sourceOffset + within);
 await settle();
 
-check(speech.requests.length === 5, `a tap in a cached part requests two things (got ${speech.requests.length - 3})`);
-check(speech.requests[3]?.text === part(2).slice(within), 'the part from the tapped word on');
-check(speech.requests[4]?.text === part(3), 'and the whole next part, without waiting for the first to answer');
+check(speech.requests[3]?.text === part(3), 'the part after the next is asked for once the next has arrived');
+check(speech.requests.length === 5, `a tap in a cached part requests only what is missing (got ${speech.requests.length - 4})`);
+check(speech.requests[4]?.text === part(2).slice(within), 'the part from the tapped word on');
 
 // --- In a background tab ------------------------------------------------------
 // No animation frames arrive in a hidden tab, so the ticker never fires. The
@@ -189,6 +222,68 @@ check(player.getSnapshot().chunkIndex === 4, 'and that is the next part');
 audio.end(player.getSnapshot().durationSeconds);
 await settle();
 check(player.getSnapshot().state === PlaybackState.Idle, 'the end of the last part ends the narration');
+
+// --- When the next part is late ------------------------------------------------
+// The page has to stay a playing page while it waits, or a phone in a pocket
+// freezes it and the part never comes.
+{
+  const slow = new FakeSpeech();
+  const speaker = new FakeAudio();
+  let buttons: MediaActions | null = null;
+  const late = new NarrationPlayer({
+    speech: slow,
+    audio: speaker,
+    ticker: new HandTicker(),
+    status: new SilentStatus(),
+    defaultVoice: 'Kore',
+    mediaControls: { handle: (actions) => void (buttons = actions) },
+  });
+  void late.load(ARTICLE);
+  await settle();
+  slow.requests[0].answer();
+  await settle();
+  speaker.end(late.getSnapshot().durationSeconds);
+  await settle();
+  check(late.getSnapshot().state === PlaybackState.Buffering && speaker.holding, 'a part that is not ready yet is waited for with the speaker held');
+
+  buttons!.pause();
+  check(late.getSnapshot().state === PlaybackState.Paused && !speaker.holding, 'pausing during the wait works');
+  slow.requests[1].answer();
+  await settle();
+  check(late.getSnapshot().state === PlaybackState.Paused && speaker.plays === 1, 'and the part does not start by itself when it arrives');
+  buttons!.play!();
+  await settle();
+  const resumed = late.getSnapshot();
+  check(resumed.state === PlaybackState.Playing && resumed.chunkIndex === 1 && resumed.positionSeconds === 0, 'playing again starts that part, from its beginning');
+
+  speaker.end(resumed.durationSeconds);
+  await settle();
+  speaker.interrupt(false);
+  check(late.getSnapshot().state === PlaybackState.Paused, 'an interruption during the wait pauses too');
+}
+
+// --- Interrupted by the phone ----------------------------------------------------
+void player.playFrom({ chunkIndex: 0 });
+await settle();
+audio.position = 1.5;
+audio.interrupt(false);
+check(player.getSnapshot().state === PlaybackState.Paused && player.getSnapshot().positionSeconds === 1.5, 'a phone call pauses the narration where it was');
+audio.interrupt(true);
+check(player.getSnapshot().state === PlaybackState.Playing, 'and it goes on when the phone resumes it');
+const startsBefore = audio.plays;
+audio.end(player.getSnapshot().durationSeconds);
+await settle();
+check(player.getSnapshot().chunkIndex === 1 && audio.plays === startsBefore + 1, 'still moving to the next part by itself');
+
+// --- The media buttons ------------------------------------------------------------
+check(mediaButtons !== null, 'narration takes the lock screen and headset buttons');
+audio.position = 2;
+mediaButtons!.pause();
+check(player.getSnapshot().state === PlaybackState.Paused, 'whose pause pauses');
+mediaButtons!.play!();
+await settle();
+check(player.getSnapshot().state === PlaybackState.Playing && audio.position === 2, 'and whose play goes on from there');
+player.stop();
 
 // --- The voice -----------------------------------------------------------------
 check(

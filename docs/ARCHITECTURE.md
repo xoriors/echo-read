@@ -65,7 +65,7 @@ src/
     ├── adapters/
     │   ├── inbound/react/      App, components, hooks, DI context
     │   └── outbound/           http/    api client + gateways
-    │                           audio/   Web Audio output, PCM, ticker
+    │                           audio/   media element output, PCM, ticker
     │                           pdf/     local file + remote download
     │                           status/  in-process pub/sub
     │                           storage/ library repository
@@ -97,6 +97,15 @@ synthesis, caching, prefetch, seam-crossing and the transport state machine. It
 reaches the network, the speaker and the frame clock only through ports, and
 publishes an immutable snapshot that React binds to with
 `useSyncExternalStore`. Swapping the view layer would not touch it.
+
+**Everything that speaks keeps playing in the background.** Narration, cards
+and the explainer video each play through a `MediaElementAudioOutput`, because
+a phone lets a page run in the background only while a media element is playing.
+Three rules follow. Moving on is driven by the sound ending, never by a frame or
+a timer. Waiting for speech is done with `hold()`, which plays silence, so the
+page never stops being one that plays. And the phone may pause a sound by
+itself, so the output reports what the app did not ask for. The embedded YouTube
+player is the exception: what it does in the background is YouTube's decision.
 
 **Composition happens in exactly two files.** `server/config/container.ts` and
 `client/config/container.ts` are the only modules that name concrete adapters.

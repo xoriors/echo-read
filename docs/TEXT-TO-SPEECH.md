@@ -145,24 +145,28 @@ voice changes, since consistency is welcome everywhere.
 
 ### 4. Playback (browser)
 
-`src/client/adapters/outbound/audio/pcm.ts`, `webAudioOutput.ts`
+`src/client/adapters/outbound/audio/pcm.ts`, `mediaElementAudioOutput.ts`
 
 The response is **raw 16-bit signed PCM, 24 kHz, mono**, base64 in JSON.
 
 > **The gotcha worth copying:** it is *headerless*. `decodeAudioData()` cannot
-> read it — there is no WAV/MP3 container to parse. The conversion to float is
-> done by hand, in `pcm16ToAudioBuffer`: read `Int16Array`, divide by 32768,
-> write into an `AudioBuffer` created at the right sample rate.
+> read it, and neither can an `<audio>` element — there is no WAV/MP3 container
+> to parse. `wavHeader` writes the 44 bytes that make it a WAV file; the samples
+> themselves are passed on untouched.
 
 Get the sample rate wrong and the audio plays at the wrong pitch and speed
 rather than failing — a silent bug.
+
+It plays through an `<audio>` element rather than Web Audio so that it goes on
+in the background on a phone. Android gives a page media treatment (audio focus,
+the lock screen player, being left running) for media elements only.
 
 ### 5. Prefetch
 
 `src/client/application/narrationPlayer.ts`
 
 When chunk *N* is requested, chunk *N+1* is requested right behind it
-(`prefetch`) — not once *N* starts playing. The head start is the synthesis
+(`readAhead`), and chunk *N+2* once that has arrived — not once *N* starts playing. The head start is the synthesis
 time of *N*, which is what keeps the seam after a short first part from being
 a stall. Completed clips are cached in a `Map`; in-flight requests are
 deduplicated so a seek does not fire the same call twice. A failed prefetch is
@@ -180,7 +184,7 @@ server because the browser offers the names and the server has to accept them:
 `src/client/application/cardSpeaker.ts`
 
 Flashcards and quiz questions use the same `SpeechGateway` but their **own**
-`WebAudioOutput`. Using `NarrationPlayer.load()` to read a card aloud would
+`MediaElementAudioOutput`. Using `NarrationPlayer.load()` to read a card aloud would
 *replace* the document being listened to. A card is an interruption, not a new
 document.
 

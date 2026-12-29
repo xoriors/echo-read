@@ -1,8 +1,10 @@
 import type { PaperBrief } from '../../../../shared/domain/paperBrief';
 import type { PaperDeck } from '../../../../shared/domain/paperSlides';
 import { VIDEO_FPS, VIDEO_HEIGHT, VIDEO_WIDTH, videoTimeline, type VideoTimeline } from '../../../../shared/domain/paperVideo';
+import type { AudioClip, AudioOutput } from '../../../application/ports/audioOutput';
+import type { MediaControls } from '../../../application/ports/mediaControls';
 import type { SpeechGateway } from '../../../application/ports/speechGateway';
-import { NARRATION_SAMPLE_RATE } from '../audio/webAudioOutput';
+import { NARRATION_SAMPLE_RATE, floatToPcm16, pcm16ToFloat } from '../audio/pcm';
 import { VideoScene, type VideoAssets, type VideoPicture } from './videoScene';
 
 /** A deck ready to watch or export: the scene, its clock, and its whole soundtrack. */
@@ -28,13 +30,6 @@ async function mapLimited<T, R>(items: readonly T[], limit: number, work: (item:
     }),
   );
   return results;
-}
-
-function pcm16ToFloat(bytes: Uint8Array): Float32Array {
-  const pcm = new Int16Array(bytes.buffer, bytes.byteOffset, Math.floor(bytes.byteLength / 2));
-  const samples = new Float32Array(pcm.length);
-  for (let i = 0; i < pcm.length; i++) samples[i] = pcm[i] / 32768;
-  return samples;
 }
 
 async function pictureOf(blob: Blob): Promise<VideoPicture> {
@@ -117,91 +112,79 @@ export async function prepareVideo(
   return { scene: new VideoScene(brief, deck, timeline, assets, { captions, fontFamily }), timeline, soundtrack };
 }
 
-/** Plays a prepared video's soundtrack and reports the time, which the frames follow. */
+/**
+ * Plays a prepared video's soundtrack and reports the time, which the frames
+ * follow. The sound goes on when the page is out of sight and no frame is
+ * drawn; the picture catches up when it is seen again.
+ */
 export class VideoPlayback {
-  private context: AudioContext | null = null;
-  private source: AudioBufferSourceNode | null = null;
-  private buffer: AudioBuffer | null = null;
-  private gain: GainNode | null = null;
-  private volume = 1;
-  /** Context time at which the soundtrack's zero would have played. */
-  private origin = 0;
+  private clip: AudioClip | null = null;
+  private active = false;
   private pausedAt = 0;
-  onEnded: (() => void) | null = null;
+  /** Bumped by every play and pause, so a start overtaken by either is dropped. */
+  private request = 0;
+  /** Hears every change, whether the app, the phone or the end made it. */
+  onPlayingChange: ((playing: boolean) => void) | null = null;
 
-  constructor(private readonly soundtrack: Float32Array, private readonly duration: number) {}
+  constructor(
+    private readonly soundtrack: Float32Array,
+    private readonly duration: number,
+    private readonly audio: AudioOutput,
+    private readonly mediaControls: MediaControls,
+  ) {}
 
   get playing(): boolean {
-    return this.source !== null;
+    return this.active;
   }
 
   get time(): number {
-    if (!this.source || !this.context) return this.pausedAt;
-    return Math.min(this.duration, this.context.currentTime - this.origin);
+    return this.active ? Math.min(this.duration, this.audio.positionSeconds()) : this.pausedAt;
   }
 
   async play(from = this.pausedAt): Promise<void> {
-    this.stopSource();
-    if (!this.context) {
-      this.context = new AudioContext({ sampleRate: NARRATION_SAMPLE_RATE });
-      this.gain = this.context.createGain();
-      this.gain.gain.value = this.volume;
-      this.gain.connect(this.context.destination);
-    }
-    if (this.context.state === 'suspended') await this.context.resume();
-    if (!this.buffer) {
-      this.buffer = this.context.createBuffer(1, this.soundtrack.length, NARRATION_SAMPLE_RATE);
-      this.buffer.copyToChannel(this.soundtrack as Float32Array<ArrayBuffer>, 0);
-    }
-    const start = Math.max(0, Math.min(from, this.duration - 0.05));
-    const source = this.context.createBufferSource();
-    source.buffer = this.buffer;
-    source.connect(this.gain!);
-    source.onended = () => {
-      if (this.source !== source) return;
-      this.source = null;
-      this.pausedAt = this.duration;
-      this.onEnded?.();
-    };
-    this.origin = this.context.currentTime - start;
-    source.start(0, start);
-    this.source = source;
+    const request = ++this.request;
+    this.clip ??= await this.audio.decode(floatToPcm16(this.soundtrack));
+    if (request !== this.request) return;
+    this.mediaControls.handle({ play: () => void this.play(), pause: () => this.pause() });
+    this.startFrom(from);
   }
 
   pause(): void {
-    this.pausedAt = this.time;
-    this.stopSource();
+    this.request++;
+    this.settle(this.time);
+    this.audio.stop();
   }
 
   seek(to: number): void {
-    const wasPlaying = this.playing;
     this.pausedAt = Math.max(0, Math.min(to, this.duration));
-    if (wasPlaying) void this.play(this.pausedAt);
-  }
-
-  /** Gain, 0–1, for the soundtrack now and after. The exported file is unaffected. */
-  setVolume(volume: number): void {
-    this.volume = volume;
-    if (this.gain) this.gain.gain.value = volume;
+    if (this.active) this.startFrom(this.pausedAt);
   }
 
   close(): void {
-    this.stopSource();
-    void this.context?.close().catch(() => undefined);
-    this.context = null;
-    this.gain = null;
+    this.pause();
+    this.mediaControls.handle(null);
   }
 
-  private stopSource(): void {
-    const source = this.source;
-    this.source = null;
-    if (!source) return;
-    try {
-      source.stop();
-    } catch {
-      // Already stopped.
-    }
-    source.disconnect();
+  private startFrom(from: number): void {
+    const start = Math.max(0, Math.min(from, this.duration - 0.05));
+    this.audio.play(
+      this.clip!,
+      start,
+      () => this.settle(this.duration),
+      (playing) => (playing ? this.setActive(true) : this.settle(this.audio.positionSeconds())),
+    );
+    this.setActive(true);
+  }
+
+  private settle(at: number): void {
+    this.pausedAt = at;
+    this.setActive(false);
+  }
+
+  private setActive(active: boolean): void {
+    if (this.active === active) return;
+    this.active = active;
+    this.onPlayingChange?.(active);
   }
 }
 
