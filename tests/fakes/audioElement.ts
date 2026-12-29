@@ -81,6 +81,12 @@ export function takeTimersAway(): void {
   }) as unknown as typeof setTimeout;
 }
 
+/** The largest sample in a WAV file, 0 to 32768. */
+export function loudest(wav: Uint8Array): number {
+  const samples = new Int16Array(wav.slice(44).buffer);
+  return samples.reduce((most, sample) => Math.max(most, Math.abs(sample)), 0);
+}
+
 /** Lets every pending promise chain run to its next await. */
 export const settle = async (): Promise<void> => {
   for (let turn = 0; turn < 5; turn++) await new Promise((resolve) => setImmediate(resolve));

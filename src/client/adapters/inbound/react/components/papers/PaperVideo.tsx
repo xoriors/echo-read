@@ -124,7 +124,7 @@ export function PaperVideo({ brief, deck, voice, onClose }: PaperVideoProps): Re
   const toggle = useCallback(() => {
     if (!video) return;
     if (playback.playing) playback.pause();
-    else playback.play(playback.time >= video.timeline.duration - 0.1 ? 0 : playback.time);
+    else playback.play();
   }, [playback, video]);
   const seek = useCallback((to: number) => {
     playback.seek(to);

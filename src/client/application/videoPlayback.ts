@@ -43,11 +43,16 @@ export class VideoPlayback {
     if (this.active) this.play();
   }
 
-  play(from = this.pausedAt): void {
+  /** Goes on from where it was, or over again once it has ended. */
+  play(): void {
+    if (this.clip && this.pausedAt >= this.clip.durationSeconds - 0.1) this.pausedAt = 0;
+    this.start();
+  }
+
+  private start(): void {
     this.mediaControls.handle(this, { play: () => this.play(), pause: () => this.pause() });
     if (this.clip) {
-      const start = Math.max(0, Math.min(from, this.clip.durationSeconds - 0.05));
-      this.audio.play(this.clip, start, () => this.settle(), this.onInterruption);
+      this.audio.play(this.clip, this.pausedAt, () => this.settle(), this.onInterruption);
     } else {
       this.audio.hold(this.onInterruption);
     }
@@ -61,7 +66,9 @@ export class VideoPlayback {
 
   seek(to: number): void {
     this.pausedAt = Math.max(0, Math.min(to, this.clip?.durationSeconds ?? 0));
-    if (this.active) this.play();
+    if (this.active) this.start();
+    // Interrupted, perhaps: the phone would resume it from where it was.
+    else this.audio.stop();
   }
 
   close(): void {

@@ -6,7 +6,7 @@
  */
 import { CardSpeaker, RECALL_PAUSE_SECONDS } from '../src/client/application/cardSpeaker';
 import type { MediaControls, MediaActions } from '../src/client/application/ports/mediaControls';
-import { FakeAudioElement, outputOver, settle, takeTimersAway } from './fakes/audioElement';
+import { FakeAudioElement, loudest, outputOver, settle, takeTimersAway } from './fakes/audioElement';
 
 const failures: string[] = [];
 const check = (ok: boolean, label: string): void => {
@@ -22,7 +22,7 @@ const speech = {
   synthesize: (text: string): Promise<Uint8Array> =>
     new Promise((resolve) => {
       asked.push(text);
-      answer = () => resolve(new Uint8Array(48_000).fill(1));
+      answer = () => resolve(new Uint8Array(48_000).fill(9));
     }),
 };
 let status = '';
@@ -33,14 +33,14 @@ const speaker = new CardSpeaker(speech, audio, { publish: (m) => void (status = 
 takeTimersAway();
 
 const playedSeconds = async (): Promise<number> => ((await element.bytes()).length - 44) / 48_000;
-const isSilent = async (): Promise<boolean> => (await element.bytes()).subarray(44).every((byte) => byte === 0);
+const isSilent = async (): Promise<boolean> => loudest(await element.bytes()) < 16;
 
 const done = speaker.speakCard('Front?', 'Back.');
 check(!element.paused && element.loop, 'the speaker is held from the tap on, while the voice is made');
 await settle();
 answer!();
 await settle();
-check(asked.join() === 'Front?' && !(await isSilent()), 'the question is spoken');
+check(asked.join() === "Front?" && !(await isSilent()), "the question is spoken");
 
 element.finish();
 await settle();
@@ -86,6 +86,11 @@ await settle();
 element.pause();
 await fourth;
 check(!speaker.isSpeaking && status === '', 'an interruption ends the card rather than leaving it hanging');
+
+// --- When the voice cannot be made ---------------------------------------------------
+const mute = new CardSpeaker({ synthesize: () => Promise.reject(new Error('busy')) }, audio, { publish: (m) => void (status = m), subscribe: () => () => {} }, 'Kore', controls);
+await mute.speakAnswer('Five');
+check(status === 'Could not read that aloud.' && !mute.isSpeaking && element.paused, 'a card that cannot be read says so');
 
 console.log(failures.length === 0 ? '\nDONE all passed' : `\nDONE ${failures.length} failed`);
 process.exit(failures.length === 0 ? 0 : 1);

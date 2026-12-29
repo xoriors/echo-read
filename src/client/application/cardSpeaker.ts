@@ -97,10 +97,11 @@ export class CardSpeaker {
 
         if (!(await this.play(part, mine))) return;
       }
+      this.stop();
     } catch {
+      if (this.token !== mine) return;
+      this.stop();
       this.status.publish('Could not read that aloud.');
-    } finally {
-      if (this.token === mine) this.stop();
     }
   }
 

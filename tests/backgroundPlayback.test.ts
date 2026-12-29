@@ -108,8 +108,13 @@ const controls = new MediaSessionControls(session as unknown as MediaSession);
   element.currentTime = 20;
   element.finish();
   check(!playback.playing && playback.time === 20 && changes.at(-1) === false, 'the end is the end');
-  playback.play(0);
-  check(playback.playing && playback.time === 0, 'and it can be played again');
+  handlers.get('play')!({ action: 'play' });
+  check(playback.playing && playback.time === 0, 'and playing it again, from the lock screen too, starts over');
+
+  element.pause();
+  playback.seek(12);
+  void element.play();
+  check(element.paused && playback.time === 12, 'a seek made during an interruption is not undone by its end');
   playback.close();
   check(element.paused && !playback.playing, 'closing stops the sound');
 

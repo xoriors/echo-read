@@ -242,9 +242,17 @@ check(player.getSnapshot().state === PlaybackState.Idle, 'the end of the last pa
   await settle();
   slow.requests[0].answer();
   await settle();
+  speaker.position = 1;
+  speaker.interrupt(false);
+  speaker.interrupt(true);
   speaker.end(late.getSnapshot().durationSeconds);
   await settle();
   check(late.getSnapshot().state === PlaybackState.Buffering && speaker.holding, 'a part that is not ready yet is waited for with the speaker held');
+
+  const requested = slow.requests.length;
+  buttons!.play!();
+  await settle();
+  check(slow.requests.length === requested && late.getSnapshot().state === PlaybackState.Buffering, 'pressing play during the wait changes nothing');
 
   buttons!.pause();
   check(late.getSnapshot().state === PlaybackState.Paused && !speaker.holding, 'pausing during the wait works');
@@ -274,6 +282,71 @@ const startsBefore = audio.plays;
 audio.end(player.getSnapshot().durationSeconds);
 await settle();
 check(player.getSnapshot().chunkIndex === 1 && audio.plays === startsBefore + 1, 'still moving to the next part by itself');
+
+// Paused by the listener, the sleep timer or a video during the call: the call
+// ending must not start it again.
+void player.playFrom({ chunkIndex: 0 });
+await settle();
+audio.interrupt(false);
+player.pause();
+audio.interrupt(true);
+check(player.getSnapshot().state === PlaybackState.Paused, 'something paused during a phone call stays paused after it');
+
+void player.playFrom({ chunkIndex: 0 });
+await settle();
+audio.position = 0.5;
+audio.interrupt(false);
+player.seekTo(1);
+audio.interrupt(true);
+check(player.getSnapshot().positionSeconds === 1, 'a seek made during a phone call is not undone by its end');
+await player.resume();
+check(audio.position === 1, 'and is where playing goes on from');
+
+// --- A new voice while a part is being made ----------------------------------------
+{
+  const slow = new FakeSpeech();
+  const twice = new NarrationPlayer({
+    speech: slow,
+    audio: new FakeAudio(),
+    ticker: new HandTicker(),
+    status: new SilentStatus(),
+    defaultVoice: 'Kore',
+    mediaControls: { handle: () => {} },
+  });
+  void twice.load(ARTICLE);
+  await settle();
+  slow.requests[0].answer();
+  await settle();
+  void twice.setVoice('Puck');
+  await settle();
+  slow.requests[1].answer(); // The second part, in the voice no longer wanted.
+  await settle();
+  twice.skipToNextChunk();
+  await settle();
+  const second = twice.document.chunkAt(1)!.text;
+  check(slow.requests.filter(({ text, voice }) => text === second && voice === 'Puck').length === 1, 'an answer in the old voice does not make the new one be asked for twice');
+}
+
+// --- A new voice before anything has been heard --------------------------------------
+{
+  const slow = new FakeSpeech();
+  const early = new NarrationPlayer({
+    speech: slow,
+    audio: new FakeAudio(),
+    ticker: new HandTicker(),
+    status: new SilentStatus(),
+    defaultVoice: 'Kore',
+    mediaControls: { handle: () => {} },
+  });
+  void early.load(ARTICLE);
+  await settle();
+  void early.setVoice('Puck');
+  await settle();
+  for (const request of slow.requests) request.answer();
+  await settle();
+  const heard = early.getSnapshot();
+  check(heard.state === PlaybackState.Playing && heard.chunkIndex === 0, 'a voice changed while the first part is being made is the one that part is read in');
+}
 
 // --- The media buttons ------------------------------------------------------------
 check(mediaButtons !== null, 'narration takes the lock screen and headset buttons');

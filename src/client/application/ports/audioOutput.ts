@@ -40,7 +40,7 @@ export interface AudioOutput {
    * silent to wait may never be woken for what it was waiting for.
    */
   hold(onPlayingChange?: (playing: boolean) => void): void;
-  /** A clip of nothing, for a pause that is timed by the speaker itself. */
+  /** A clip with nothing to hear, for a pause that is timed by the speaker itself. */
   silence(seconds: number): AudioClip;
   stop(): void;
   positionSeconds(): number;

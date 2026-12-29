@@ -226,7 +226,10 @@ export class NarrationPlayer {
 
   /** Resumes from wherever the transport currently sits. */
   async resume(): Promise<void> {
-    if (!this.snapshot.isLoaded || this.snapshot.state === PlaybackState.Playing) return;
+    const { isLoaded, state } = this.snapshot;
+    // While buffering it is on its way already, and the position still shown
+    // belongs to the part before.
+    if (!isLoaded || state === PlaybackState.Playing || state === PlaybackState.Buffering) return;
     await this.playFrom({
       chunkIndex: this.snapshot.chunkIndex,
       offsetSeconds: this.snapshot.positionSeconds,
@@ -238,6 +241,11 @@ export class NarrationPlayer {
     if (this.snapshot.state === PlaybackState.Buffering) {
       this.abandonWait({ state: PlaybackState.Paused });
       this.deps.status.publish('');
+      return;
+    }
+    if (this.snapshot.state === PlaybackState.Paused) {
+      // Paused by the phone, perhaps, which would resume it. Not after this.
+      this.haltPlayback();
       return;
     }
     if (this.snapshot.state !== PlaybackState.Playing) return;
@@ -264,6 +272,8 @@ export class NarrationPlayer {
       return;
     }
 
+    // The phone would resume an interrupted clip from where it was, not from here.
+    if (this.snapshot.state === PlaybackState.Paused) this.haltPlayback();
     this.patch({ positionSeconds, documentProgress: this.progressAt(positionSeconds) });
   }
 
@@ -290,6 +300,7 @@ export class NarrationPlayer {
   /** Changing voice invalidates every cached clip, so it re-reads from here. */
   async setVoice(voice: string): Promise<void> {
     if (voice === this.snapshot.voice) return;
+    if (this.snapshot.state === PlaybackState.Buffering) this.abandonWait({ state: PlaybackState.Paused });
 
     const wasActive = this.snapshot.state === PlaybackState.Playing || this.snapshot.state === PlaybackState.Paused;
     const resumeFrom: PlayTarget = {
@@ -414,7 +425,8 @@ export class NarrationPlayer {
         return clip;
       })
       .finally(() => {
-        if (isWholeChunk) this.inFlight.delete(index);
+        // A new voice may have asked for the same part again since.
+        if (this.inFlight.get(index) === request) this.inFlight.delete(index);
       });
 
     if (isWholeChunk) this.inFlight.set(index, request);

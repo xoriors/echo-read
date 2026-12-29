@@ -14,8 +14,18 @@ function wavClip(samples: Uint8Array): WavClip {
   };
 }
 
-const silentClip = (seconds: number): WavClip =>
-  wavClip(new Uint8Array(Math.round(seconds * NARRATION_SAMPLE_RATE) * BYTES_PER_SAMPLE));
+/** Some 65 dB below full scale: far too quiet to hear. */
+const FAINT = 15;
+
+/**
+ * Silence to a listener, but not to a browser, which goes by the level of the
+ * signal: a page playing pure zeros counts as one that has stopped playing, and
+ * is throttled like any other.
+ */
+function silentClip(seconds: number): WavClip {
+  const noise = Int16Array.from({ length: Math.round(seconds * NARRATION_SAMPLE_RATE) }, () => (Math.random() < 0.5 ? FAINT : -FAINT));
+  return wavClip(new Uint8Array(noise.buffer));
+}
 
 /** Looped while holding. Android counts sound as media only from five seconds up. */
 const HOLD = silentClip(10);
@@ -66,6 +76,8 @@ export class MediaElementAudioOutput implements AudioOutput {
       else element.pause();
     });
     element.addEventListener('error', () => {
+      // An element in error plays nothing until it is given a source again.
+      this.unload();
       if (this.active) this.reportPlaying(false);
     });
   }
@@ -151,11 +163,10 @@ export class MediaElementAudioOutput implements AudioOutput {
     // Moving within a clip already in the element is a seek, not a new load:
     // a dragged slider asks for dozens a second.
     if (this.loaded?.clip !== clip) {
-      const previous = this.loaded;
+      this.unload();
       const address = URL.createObjectURL((clip as WavClip).file);
       this.element.src = address;
       this.loaded = { clip, address };
-      if (previous) URL.revokeObjectURL(previous.address);
     }
     this.element.loop = loop;
     this.element.currentTime = offsetSeconds;
@@ -166,6 +177,11 @@ export class MediaElementAudioOutput implements AudioOutput {
       if (turn !== this.turn || (error as Error)?.name === 'AbortError') return;
       this.reportPlaying(false);
     });
+  }
+
+  private unload(): void {
+    if (this.loaded) URL.revokeObjectURL(this.loaded.address);
+    this.loaded = null;
   }
 
   private finish(): void {

@@ -8,7 +8,7 @@
  * pause the app asked for and one the phone imposed.
  */
 import type { MediaElementAudioOutput } from '../src/client/adapters/outbound/audio/mediaElementAudioOutput';
-import { FakeAudioElement, outputOver, settle } from './fakes/audioElement';
+import { FakeAudioElement, loudest, outputOver, settle } from './fakes/audioElement';
 
 const failures: string[] = [];
 const check = (ok: boolean, label: string): void => {
@@ -109,7 +109,8 @@ const setUp = (): { element: FakeAudioElement; output: MediaElementAudioOutput }
   output.hold();
   const silence = await element.bytes();
   check(!element.paused && element.loop, 'holding keeps the element playing');
-  check(silence.subarray(HEADER).every((byte) => byte === 0), 'with silence');
+  check(loudest(silence) < 16, 'with what nobody can hear');
+  check(loudest(silence) > 8, 'yet is not pure silence, which a browser does not count as playing');
   const view = new DataView(silence.buffer);
   check(view.getUint32(40, true) / view.getUint32(28, true) >= 5, 'at least five seconds long, the least Android counts as media');
   element.currentTime = 3;
@@ -156,6 +157,9 @@ const setUp = (): { element: FakeAudioElement; output: MediaElementAudioOutput }
   output.play(clip, 0, undefined, (playing) => changes.push(playing));
   element.dispatchEvent(new Event('error'));
   check(changes.length === 4 && changes[3] === false, 'a clip the browser cannot play is reported rather than left hanging');
+  const loads = element.sources.length;
+  output.play(clip, 0);
+  check(element.sources.length === loads + 1, 'and loaded afresh when it is tried again');
 }
 
 // --- Speed and volume -----------------------------------------------------------------------------
