@@ -179,6 +179,21 @@ const setUp = (): { element: FakeAudioElement; output: MediaElementAudioOutput }
   check(element.muted, 'silent is muted, for phones that ignore the volume of a page');
 }
 
+// --- The hold with the app turned down ---------------------------------------------------------------
+{
+  const { element, output } = setUp();
+  output.setVolume(0.04);
+  output.hold();
+  check(element.volume === 1, 'the faint sound of a hold is not turned down with the app, or it would count as silence');
+  output.setVolume(0.09);
+  check(element.volume === 1, 'not even while it lasts');
+  output.play(output.decode(samples), 0);
+  check(element.volume === 0.09, 'what is spoken is');
+  output.setVolume(0);
+  output.hold();
+  check(element.muted, 'and muted stays muted');
+}
+
 // --- Silence as a clip ------------------------------------------------------------------------------
 {
   const { element, output } = setUp();

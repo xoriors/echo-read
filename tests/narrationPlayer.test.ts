@@ -267,7 +267,35 @@ check(player.getSnapshot().state === PlaybackState.Idle, 'the end of the last pa
   speaker.end(resumed.durationSeconds);
   await settle();
   speaker.interrupt(false);
-  check(late.getSnapshot().state === PlaybackState.Paused, 'an interruption during the wait pauses too');
+  const waiting = late.getSnapshot();
+  check(waiting.state === PlaybackState.Paused && speaker.holding, 'an interruption during the wait shows as paused, the speaker left for the phone to resume');
+  check(waiting.documentProgress === late.document.progressAt({ chunkIndex: 2, chunkProgress: 0 }), 'at the part being waited for');
+  slow.requests[2].answer();
+  await settle();
+  check(late.getSnapshot().state === PlaybackState.Paused, 'a part arriving during a phone call does not talk over it');
+  speaker.interrupt(true);
+  await settle();
+  check(late.getSnapshot().state === PlaybackState.Playing && late.getSnapshot().chunkIndex === 2, 'and plays when the call is over');
+}
+
+// --- Before there is a document ---------------------------------------------------
+{
+  const speaker = new FakeAudio();
+  const early = new NarrationPlayer({
+    speech: new FakeSpeech(),
+    audio: speaker,
+    ticker: new HandTicker(),
+    status: new SilentStatus(),
+    defaultVoice: 'Kore',
+    mediaControls: { handle: () => {} },
+  });
+  early.expect();
+  check(speaker.holding && early.getSnapshot().state === PlaybackState.Idle, 'the page keeps playing while the document itself is fetched');
+  void early.load(ARTICLE, { autoplay: false });
+  check(!speaker.holding, 'until it is there');
+  early.expect();
+  early.reset();
+  check(!speaker.holding, 'or is not coming');
 }
 
 // --- Interrupted by the phone ----------------------------------------------------

@@ -3,14 +3,17 @@ import { BYTES_PER_SAMPLE, NARRATION_SAMPLE_RATE, wavHeader } from './pcm';
 
 interface WavClip extends AudioClip {
   file: Blob;
+  /** Not to be heard at all, whatever the volume. */
+  silent: boolean;
 }
 
-function wavClip(samples: Uint8Array): WavClip {
+function wavClip(samples: Uint8Array, silent = false): WavClip {
   const frames = Math.floor(samples.byteLength / BYTES_PER_SAMPLE);
   const pcm = samples.subarray(0, frames * BYTES_PER_SAMPLE) as Uint8Array<ArrayBuffer>;
   return {
     durationSeconds: frames / NARRATION_SAMPLE_RATE,
     file: new Blob([wavHeader(pcm.byteLength, NARRATION_SAMPLE_RATE), pcm], { type: 'audio/wav' }),
+    silent,
   };
 }
 
@@ -24,11 +27,14 @@ const FAINT = 15;
  */
 function silentClip(seconds: number): WavClip {
   const noise = Int16Array.from({ length: Math.round(seconds * NARRATION_SAMPLE_RATE) }, () => (Math.random() < 0.5 ? FAINT : -FAINT));
-  return wavClip(new Uint8Array(noise.buffer));
+  return wavClip(new Uint8Array(noise.buffer), true);
 }
 
-/** Looped while holding. Android counts sound as media only from five seconds up. */
-const HOLD = silentClip(10);
+/**
+ * Looped while holding, and made once, when first wanted. Android gives sound
+ * its media player only from five seconds up.
+ */
+let holdClip: WavClip | null = null;
 
 /**
  * The speaker port over an `<audio>` element.
@@ -45,7 +51,8 @@ const HOLD = silentClip(10);
  */
 export class MediaElementAudioOutput implements AudioOutput {
   /** The clip in the element, and the address to release once it is replaced. */
-  private loaded: { clip: AudioClip; address: string } | null = null;
+  private loaded: { clip: WavClip; address: string } | null = null;
+  private volume = 1;
 
   /** The clip whose position is reported; a hold leaves the last one's standing. */
   private current: AudioClip | null = null;
@@ -96,12 +103,15 @@ export class MediaElementAudioOutput implements AudioOutput {
     onEnded?: () => void,
     onPlayingChange?: (playing: boolean) => void,
   ): void {
+    // Nothing left to play. An element would play a clip from its end over
+    // again from the start, and calls one with no samples an error.
+    const over = offsetSeconds >= clip.durationSeconds;
+    if (over) this.stop();
+
     this.begin(onEnded, onPlayingChange);
     this.restingPositionSeconds = offsetSeconds;
 
-    // Nothing left to play. An element would play a clip from its end over
-    // again from the start, and calls one with no samples an error.
-    if (offsetSeconds >= clip.durationSeconds) {
+    if (over) {
       const { turn } = this;
       queueMicrotask(() => {
         if (turn === this.turn) this.finish();
@@ -110,12 +120,12 @@ export class MediaElementAudioOutput implements AudioOutput {
     }
 
     this.current = clip;
-    this.start(clip, offsetSeconds, false);
+    this.start(clip as WavClip, offsetSeconds, false);
   }
 
   hold(onPlayingChange?: (playing: boolean) => void): void {
     this.begin(undefined, onPlayingChange);
-    this.start(HOLD, 0, true);
+    this.start((holdClip ??= silentClip(10)), 0, true);
   }
 
   stop(): void {
@@ -137,9 +147,8 @@ export class MediaElementAudioOutput implements AudioOutput {
   }
 
   setVolume(volume: number): void {
-    this.element.volume = volume;
-    // An iPhone ignores the volume a page sets, but not the mute.
-    this.element.muted = volume === 0;
+    this.volume = volume;
+    this.applyVolume();
   }
 
   // --- internals -----------------------------------------------------------
@@ -159,14 +168,15 @@ export class MediaElementAudioOutput implements AudioOutput {
     this.current = null;
   }
 
-  private start(clip: AudioClip, offsetSeconds: number, loop: boolean): void {
+  private start(clip: WavClip, offsetSeconds: number, loop: boolean): void {
     // Moving within a clip already in the element is a seek, not a new load:
     // a dragged slider asks for dozens a second.
     if (this.loaded?.clip !== clip) {
       this.unload();
-      const address = URL.createObjectURL((clip as WavClip).file);
+      const address = URL.createObjectURL(clip.file);
       this.element.src = address;
       this.loaded = { clip, address };
+      this.applyVolume();
     }
     this.element.loop = loop;
     this.element.currentTime = offsetSeconds;
@@ -177,6 +187,14 @@ export class MediaElementAudioOutput implements AudioOutput {
       if (turn !== this.turn || (error as Error)?.name === 'AbortError') return;
       this.reportPlaying(false);
     });
+  }
+
+  private applyVolume(): void {
+    // Silence is as quiet as it may be already: turned down with the rest, it
+    // would be the pure silence that a browser takes for not playing.
+    this.element.volume = this.loaded?.clip.silent ? 1 : this.volume;
+    // An iPhone ignores the volume a page sets, but not the mute.
+    this.element.muted = this.volume === 0;
   }
 
   private unload(): void {

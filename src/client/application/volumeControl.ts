@@ -13,8 +13,7 @@ export interface Attenuable {
  * Article narration, paper briefs, read-aloud cards and the explainer video all
  * play through different outputs, but a listener turns *the app* down, not one
  * of its speakers. So the setting lives here once, is remembered between
- * visits, and is pushed to every output attached to it — including ones that
- * appear later, like the video player, which is built only when opened.
+ * visits, and is pushed to every output attached to it.
  */
 export class VolumeControl {
   private setting: VolumeSetting;

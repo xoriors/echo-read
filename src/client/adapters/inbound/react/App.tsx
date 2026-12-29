@@ -223,8 +223,11 @@ export default function App(): React.JSX.Element {
     setError(null);
     setOpenDocument(null);
     holdPaper(null, false);
-    documentGeneration.current += 1;
+    const generation = ++documentGeneration.current;
     player.reset();
+    // Fetching can take minutes. What will be read aloud must still start for
+    // someone who has put the phone away by then.
+    if (form.kind !== 'paper' && !isLearnMode(form.readMode)) player.expect();
     fetchOwner.current += 1;
     setIsFetching(true);
     setVideoProgress(null);
@@ -295,6 +298,8 @@ export default function App(): React.JSX.Element {
       }
     } catch (caught) {
       setVideoProgress(null);
+      // Unless something else has been opened since, and is being read.
+      if (generation === documentGeneration.current) player.reset();
       fail(messageOf(caught));
     }
   }, [fail, holdPaper, libraryService, loadContent, player, setStatus]);

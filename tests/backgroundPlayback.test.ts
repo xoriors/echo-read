@@ -127,6 +127,23 @@ const controls = new MediaSessionControls(session as unknown as MediaSession);
   playback.close();
 }
 
+// --- A phone call while the video is being made ---------------------------------------------------
+{
+  const element = new FakeAudioElement();
+  const playback = new VideoPlayback(outputOver(element), controls);
+  playback.open();
+  element.pause();
+  playback.load(new Uint8Array(48_000 * 5));
+  check(element.paused && !playback.playing, 'the soundtrack does not start during a phone call');
+  void element.play();
+  check(playback.playing && !element.loop && !element.paused, 'and is what plays when the call is over');
+
+  playback.seek(5);
+  await settle();
+  check(!playback.playing && element.paused && playback.time === 5, 'skipping to the very end ends it, sound and all');
+  playback.close();
+}
+
 // --- Who has the media buttons ------------------------------------------------------------------
 {
   const narration = { name: 'narration' };

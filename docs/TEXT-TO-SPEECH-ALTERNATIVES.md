@@ -164,13 +164,13 @@ depend on this and nothing else. The swap is one line in
 
 Three things to check before committing:
 
-1. **Sample rate.** `WebAudioOutput` is constructed with
-   `NARRATION_SAMPLE_RATE` (24 000) and interprets the bytes accordingly. Get
+1. **Sample rate.** `NARRATION_SAMPLE_RATE` (24 000, in `pcm.ts`) is written into
+   the WAV header the bytes are played with. Get
    this wrong and audio plays at the wrong pitch *without failing*. Confirm what
    Kokoro emits and make the two agree.
 2. **Output format.** The current path expects **headerless 16-bit PCM** and
-   converts to float by hand in `pcm16ToAudioBuffer`. If a replacement returns
-   `Float32Array` or a WAV container, that conversion changes.
+   puts a WAV header in front of it (`wavHeader`). If a replacement returns
+   `Float32Array` or a WAV container, that step changes.
 3. **Where it runs.** Model inference on the main thread will block the UI. Put
    it in a Web Worker.
 

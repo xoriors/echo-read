@@ -40,10 +40,10 @@ NarrationPlayer
    ◄────────────────────────
         │
         ▼
-  decodeBase64  →  pcm16ToAudioBuffer(24 kHz, mono)
+  decodeBase64  →  wavHeader(24 kHz, mono) + the same bytes
         │
         ▼
-  WebAudioOutput → AudioBufferSourceNode → speakers
+  MediaElementAudioOutput → <audio> → speakers
 ```
 
 ## Stage by stage
@@ -166,9 +166,9 @@ the lock screen player, being left running) for media elements only.
 `src/client/application/narrationPlayer.ts`
 
 When chunk *N* is requested, chunk *N+1* is requested right behind it
-(`readAhead`), and chunk *N+2* once that has arrived — not once *N* starts playing. The head start is the synthesis
+(`readAhead`) — not once *N* starts playing. The head start is the synthesis
 time of *N*, which is what keeps the seam after a short first part from being
-a stall. Completed clips are cached in a `Map`; in-flight requests are
+a stall. Chunk *N+2* follows once *N+1* has arrived. Completed clips are cached in a `Map`; in-flight requests are
 deduplicated so a seek does not fire the same call twice. A failed prefetch is
 not reported — it is simply retried when playback reaches it.
 
@@ -244,5 +244,5 @@ an on-device model, is a swap in `src/client/config/container.ts`. Nothing else
 needs to know.
 
 The one constraint a replacement must honour is the **sample rate**:
-`WebAudioOutput` is constructed with `NARRATION_SAMPLE_RATE` and interprets the
-bytes accordingly.
+`NARRATION_SAMPLE_RATE` in `pcm.ts` goes into the WAV header the bytes are played
+with.

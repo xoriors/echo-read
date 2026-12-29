@@ -73,7 +73,7 @@ const IDLE_SNAPSHOT: NarrationSnapshot = {
  * This is the heart of the browser hexagon: it decides *when* to synthesise,
  * what to keep, when to advance and what the transport controls should show.
  * Everything it touches — the network, the speaker, the frame clock — is a
- * port, so none of that reasoning is entangled with React or the Web Audio API.
+ * port, so none of that reasoning is entangled with React or the browser's audio.
  *
  * State is exposed as an immutable snapshot plus a subscription, so the UI can
  * bind to it without the player knowing a view layer exists.
@@ -149,6 +149,14 @@ export class NarrationPlayer {
     });
 
     if (autoplay && !this.narration.isEmpty) await this.playFrom({ chunkIndex: 0 });
+  }
+
+  /**
+   * A document to read is on its way: keeps the page playing, and so awake in
+   * the background, until `load` brings it or `reset` gives it up.
+   */
+  expect(): void {
+    this.deps.audio.hold();
   }
 
   /** Discards the document entirely, returning to the empty state. */
@@ -239,8 +247,8 @@ export class NarrationPlayer {
 
   pause(): void {
     if (this.snapshot.state === PlaybackState.Buffering) {
+      this.haltPlayback();
       this.abandonWait({ state: PlaybackState.Paused });
-      this.deps.status.publish('');
       return;
     }
     if (this.snapshot.state === PlaybackState.Paused) {
@@ -335,9 +343,13 @@ export class NarrationPlayer {
    * started: the position still shown belongs to the part before it.
    */
   private abandonWait(changes: Partial<NarrationSnapshot>): void {
-    this.haltPlayback();
-    this.clipStartCharacter = this.awaited.startCharacter;
-    this.patch({ positionSeconds: this.awaited.offsetSeconds, durationSeconds: 0, ...changes });
+    const { startCharacter, offsetSeconds } = this.awaited;
+    this.playToken++;
+    this.currentClip = null;
+    this.clipStartCharacter = startCharacter;
+    this.patch({ positionSeconds: offsetSeconds, durationSeconds: 0, ...changes });
+    this.patch({ documentProgress: this.progressAt(offsetSeconds) });
+    this.deps.status.publish('');
   }
 
   private showPaused(): void {
@@ -347,15 +359,18 @@ export class NarrationPlayer {
 
   /** The phone paused the speaker, or resumed it, without being asked to. */
   private readonly onInterruption = (playing: boolean): void => {
-    if (playing) {
-      this.deps.ticker.start(this.onTick);
-      this.patch({ state: PlaybackState.Playing });
-    } else if (this.snapshot.state === PlaybackState.Buffering) {
-      this.pause();
-    } else {
-      // The speaker is left as it is, so that the phone can resume it.
+    // Paused, the speaker is left as it is, so that the phone can resume it.
+    if (!playing && this.snapshot.state === PlaybackState.Buffering) {
+      this.abandonWait({ state: PlaybackState.Paused });
+    } else if (!playing) {
       this.deps.ticker.stop();
       this.showPaused();
+    } else if (this.currentClip) {
+      this.deps.ticker.start(this.onTick);
+      this.patch({ state: PlaybackState.Playing });
+    } else {
+      // It was waiting for a part when it was interrupted.
+      void this.resume();
     }
   };
 
@@ -468,6 +483,7 @@ export class NarrationPlayer {
   }
 
   private fail(message: string): void {
+    this.haltPlayback();
     this.abandonWait({ state: PlaybackState.Error, error: message });
   }
 

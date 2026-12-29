@@ -15,7 +15,7 @@ aloud*, and a server application that decides *how a source becomes text*.
    │  React ──▶ use cases ──▶ ports │   │  HTTP ──▶ use cases ──▶ ports     │
    │  (driving)            (driven) │   │  (driving)          (driven)      │
    │                          │     │   │                        │          │
-   │            HTTP / WebAudio /   │   │        Gemini / Jina / raw fetch / │
+   │            HTTP / <audio> /    │   │        Gemini / Jina / raw fetch / │
    │            clipboard / storage │   │        Browserless / console       │
    └────────────────────────────────┘   └───────────────────────────────────┘
 ```
@@ -59,8 +59,9 @@ src/
     ├── application/
     │   ├── ports/              ContentGateway, SpeechGateway, AudioOutput,
     │   │                       Ticker, StatusChannel, PdfSource,
-    │   │                       LibraryRepository
+    │   │                       LibraryRepository, MediaControls
     │   ├── narrationPlayer.ts  the reading engine
+    │   ├── videoPlayback.ts    the explainer video's sound
     │   └── usecases/           LoadContent, LibraryService
     ├── adapters/
     │   ├── inbound/react/      App, components, hooks, DI context
@@ -69,7 +70,7 @@ src/
     │                           pdf/     local file + remote download
     │                           status/  in-process pub/sub
     │                           storage/ library repository
-    │                           browser/ clipboard, downloads
+    │                           browser/ clipboard, downloads, media buttons
     ├── config/container.ts     composition root
     └── main.tsx                browser entry point
 ```

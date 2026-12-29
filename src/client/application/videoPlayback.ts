@@ -78,7 +78,9 @@ export class VideoPlayback {
   }
 
   private readonly onInterruption = (playing: boolean): void => {
-    if (playing) this.setActive(true);
+    // Started again rather than left to go on: the soundtrack may have come
+    // while it was the wait for it that was interrupted.
+    if (playing) this.start();
     else this.settle();
   };
 
